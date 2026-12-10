@@ -48,6 +48,15 @@ public class MainActivity extends Activity {
             "if((e.textContent||'').trim()==='끝내기'&&e.getClientRects().length>0)return true;}" +
             "return false;})()";
 
+    private static final long PAGE_ALERT_MS = 10_000L;   // 앱 켜짐: 화면 데이터로 실시간 확인 주기
+    /** 사이트가 실시간(SSE)으로 받아 둔 상태를 읽음. 받은 시각은 폰 시계 기준(liveAt)으로 바꿔 넘김 */
+    private static final String JS_DEVICES =
+            "(function(){try{if(typeof devices==='undefined'||!devices.size)return null;" +
+            "return JSON.stringify(Array.from(devices.values()).map(function(e){return {" +
+            "id:e.device&&e.device.id,name:e.device&&e.device.name," +
+            "live:e.live&&e.liveAt?Object.assign({},e.live,{receivedAt:new Date(e.liveAt).toISOString()}):null};}));" +
+            "}catch(x){return null;}})()";
+
     private static final String JS_RESUME_VIDEO =
             "document.querySelectorAll('video').forEach(function(v){if(v.paused&&v.srcObject){v.play().catch(function(){});}})";
 
@@ -72,6 +81,13 @@ public class MainActivity extends Activity {
         @Override public void run() {
             checkRemote(null);
             handler.postDelayed(this, REMOTE_POLL_MS);
+        }
+    };
+
+    private final Runnable pageAlertTask = new Runnable() {
+        @Override public void run() {
+            checkAlertsFromPage();
+            handler.postDelayed(this, PAGE_ALERT_MS);
         }
     };
 
@@ -103,6 +119,7 @@ public class MainActivity extends Activity {
         }
 
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
+        handler.postDelayed(pageAlertTask, PAGE_ALERT_MS);
         if (savedInstanceState == null) { updater.check(false); askBatteryExemption(); }
         handleIntent(getIntent());
     }
@@ -164,6 +181,18 @@ public class MainActivity extends Activity {
     }
 
     private boolean alertDialogShown = false;
+
+    /** 앱 켜짐·원격 중: 화면에 떠 있는 실시간 데이터로 비교 (통신 없음) */
+    private void checkAlertsFromPage() {
+        if (web == null || webPaused || !AlertChecker.enabled(this)) return;
+        final boolean seen = !inBackground; // 앱을 보고 있을 때 온 알림은 '본 것'으로
+        web.evaluateJavascript(JS_DEVICES, v -> {
+            if (v == null || "null".equals(v)) return;
+            String json;
+            try { json = (String) new org.json.JSONTokener(v).nextValue(); } catch (Exception e) { return; }
+            new Thread(() -> new AlertChecker(this).runWithPage(json, seen)).start();
+        });
+    }
 
     /** 앱을 켤 때: 5분 넘게 확인 안 했으면 바로 확인 → 그동안 온(못 본) 알림 띄우기 */
     private void checkAlertsOnResume() {
@@ -294,7 +323,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(3).setTitle(autoRefresh ? "자동 새로고침 끄기" : "자동 새로고침 켜기 (1분)");
-        menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (30분)");
+        menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (15분)");
         return true;
     }
 
@@ -316,7 +345,7 @@ public class MainActivity extends Activity {
                 boolean on = !AlertChecker.enabled(this);
                 getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", on).apply();
                 if (on) AlertJobService.schedule(this); else AlertJobService.cancel(this);
-                Toast.makeText(this, on ? "30분마다 상태를 확인해 알려드립니다" : "백그라운드 알림을 껐습니다", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, on ? "앱 켜짐: 실시간 / 백그라운드: 15분마다 알려드립니다" : "백그라운드 알림을 껐습니다", Toast.LENGTH_SHORT).show();
                 invalidateOptionsMenu();
                 return true;
             }

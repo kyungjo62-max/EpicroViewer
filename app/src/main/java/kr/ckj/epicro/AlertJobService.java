@@ -7,12 +7,12 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 
-/** 30분마다 상태 확인 (안드로이드가 배터리에 맞춰 묶어서 실행) */
+/** 15분마다 상태 확인 (안드로이드가 배터리에 맞춰 묶어서 실행) */
 public class AlertJobService extends JobService {
 
     private static final int JOB_ID = 100;
-    private static final long PERIOD_MS = 30 * 60_000L;
-    private static final long FLEX_MS = 10 * 60_000L;
+    private static final long PERIOD_MS = 15 * 60_000L;
+    private static final long FLEX_MS = 5 * 60_000L;
 
     static void schedule(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);

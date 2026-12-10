@@ -58,7 +58,7 @@ public class AlertChecker {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", true);
     }
 
-    /** 확인 1회. 반환: 새 알림 수 (-1 = 실패) */
+    /** 서버에서 받아 확인 (백그라운드·앱 켤 때). 반환: 새 알림 수 (-1 = 실패) */
     int run() {
         long phoneNow = System.currentTimeMillis();
         JSONArray devices;
@@ -70,7 +70,7 @@ public class AlertChecker {
                     sp.edit().putBoolean("auth_warned", true).apply();
                     List<Alert> a = new ArrayList<>();
                     a.add(new Alert("로그인 필요", "알림 확인을 위해 앱을 열어 다시 로그인해 주세요.", phoneNow, true));
-                    deliver(a, phoneNow);
+                    deliver(a, phoneNow, false);
                 }
                 return -1;
             }
@@ -81,6 +81,19 @@ public class AlertChecker {
         } catch (Exception e) {
             return -1;
         }
+        return process(devices, serverNow, phoneNow, false);
+    }
+
+    /** 앱 화면에 떠 있는 사이트의 실시간 데이터로 확인 (통신 없음). 시각은 폰 기준으로 넘어옴 */
+    int runWithPage(String json, boolean seen) {
+        try {
+            JSONArray devices = new JSONArray(json);
+            long now = System.currentTimeMillis();
+            return process(devices, now, now, seen);
+        } catch (Exception e) { return -1; }
+    }
+
+    private synchronized int process(JSONArray devices, long serverNow, long phoneNow, boolean seen) {
         long skew = phoneNow - serverNow; // 서버 시각 → 폰 시각 보정
 
         JSONObject prev;
@@ -198,7 +211,7 @@ public class AlertChecker {
         }
         sp.edit().putString("state", next.toString()).putLong("last_check", phoneNow).apply();
         if (first) return 0;
-        deliver(fixed, phoneNow);
+        deliver(fixed, phoneNow, seen);
         return fixed.size();
     }
 
@@ -208,7 +221,7 @@ public class AlertChecker {
     }
 
     /** 알림 띄우기 + 기록 */
-    private void deliver(List<Alert> alerts, long now) {
+    private void deliver(List<Alert> alerts, long now, boolean seen) {
         if (alerts.isEmpty()) return;
         createChannel(ctx);
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
@@ -221,7 +234,7 @@ public class AlertChecker {
                 JSONObject o = new JSONObject();
                 o.put("title", a.title); o.put("text", a.text);
                 o.put("when", a.when); o.put("exact", a.exact);
-                o.put("found", now); o.put("seen", false);
+                o.put("found", now); o.put("seen", seen);
                 log.put(o);
             } catch (Exception ignored) { }
             Notification.Builder b = Build.VERSION.SDK_INT >= 26
@@ -247,7 +260,8 @@ public class AlertChecker {
     static String describeWhen(long when, boolean exact, long now) {
         SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.KOREA);
         long min = Math.max(0, (now - when) / 60_000);
-        if (exact) return (min == 0 ? "방금" : "약 " + min + "분 전") + " (" + hm.format(new Date(when)) + ")";
+        if (exact || now - when <= 2 * 60_000L)
+            return (min == 0 ? "방금" : "약 " + min + "분 전") + " (" + hm.format(new Date(when)) + ")";
         return hm.format(new Date(when)) + "~" + hm.format(new Date(now)) + " 사이 (최대 " + Math.max(1, min) + "분 전)";
     }
 
@@ -275,6 +289,7 @@ public class AlertChecker {
     private static String rangeText(long from, long found, long now) {
         SimpleDateFormat hm = new SimpleDateFormat("M/d HH:mm", Locale.KOREA);
         long minA = Math.max(0, (now - found) / 60_000), minB = Math.max(0, (now - from) / 60_000);
+        if (found - from <= 2 * 60_000L) return describeWhen(found, true, now);
         return hm.format(new Date(from)) + "~" + hm.format(new Date(found)).replaceFirst("^\\d+/\\d+ ", "")
                 + " 사이 (" + minA + "~" + minB + "분 전)";
     }
