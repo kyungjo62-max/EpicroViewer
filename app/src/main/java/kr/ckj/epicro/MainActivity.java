@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
                 fullCallback = callback;
                 ((android.widget.FrameLayout) getWindow().getDecorView()).addView(view,
                         new android.widget.FrameLayout.LayoutParams(-1, -1));
-                setFullScreenBars(true);
+                updateRemoteLayout();
             }
 
             @Override
@@ -243,14 +243,34 @@ public class MainActivity extends Activity {
         // 5. 원격 중: 폰을 돌리는 대로 가로·세로 (자동 회전이 꺼져 있어도), 끝나면 원래대로
         setRequestedOrientation(on ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        // 흰 띠 방지: 원격 중 내비게이션 바를 검은색으로
+        if (Build.VERSION.SDK_INT >= 21) {
+            if (on) { origNavColor = w.getNavigationBarColor(); w.setNavigationBarColor(android.graphics.Color.BLACK); }
+            else if (origNavColor != null) w.setNavigationBarColor(origNavColor);
+        }
         if (!on && fullView != null) exitFullView();
+        updateRemoteLayout();
+    }
+
+    private Integer origNavColor;
+
+    /** 전체 화면이거나, 원격 중 가로이면 상단 바·시스템 바 숨김 (세로로 돌리면 다시 보임) */
+    private void updateRemoteLayout() {
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        setFullScreenBars(fullView != null || (remoteOn && land));
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        updateRemoteLayout();
     }
 
     private void exitFullView() {
         if (fullView == null) return;
         ((android.widget.FrameLayout) getWindow().getDecorView()).removeView(fullView);
         fullView = null;
-        setFullScreenBars(false);
+        updateRemoteLayout();
         if (fullCallback != null) { try { fullCallback.onCustomViewHidden(); } catch (Exception ignored) { } }
         fullCallback = null;
     }
