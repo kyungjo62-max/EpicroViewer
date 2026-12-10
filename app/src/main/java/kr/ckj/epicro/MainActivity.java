@@ -101,13 +101,15 @@ public class MainActivity extends Activity {
         }
 
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
-        if (savedInstanceState == null) updater.check(false);
+        if (savedInstanceState == null) { updater.check(false); askBatteryExemption(); }
         handleIntent(getIntent());
     }
 
     private void setupWebView() {
         web = new WebView(this);
         setContentView(web);
+        // 화면이 안 보여도 웹 엔진 우선순위를 낮추지 않음 (백그라운드에서 얼려지거나 종료되어 원격 끊김 방지)
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -153,6 +155,20 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /** 배터리 최적화 제외 요청 (원격 중 백그라운드 통신이 제한되지 않게). 한 번 거절하면 다시 묻지 않음 */
+    private void askBatteryExemption() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (p.getBoolean("battery_asked", false)) return;
+        p.edit().putBoolean("battery_asked", true).apply();
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) { }
     }
 
     /** 원격 상태 확인. 바뀌면 백그라운드 처리도 맞춰 바꿈 */
@@ -218,6 +234,7 @@ public class MainActivity extends Activity {
         menu.add(0, 4, 3, "다시 로그인 (키 링크)");
         menu.add(0, 5, 4, "로그아웃 (쿠키 삭제)");
         menu.add(0, 6, 5, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
+        menu.add(0, 7, 6, "배터리 최적화 제외 설정");
         return true;
     }
 
@@ -240,6 +257,13 @@ public class MainActivity extends Activity {
                 askJoinUrl();
                 return true;
             case 6: updater.check(true); return true;
+            case 7:
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("battery_asked", false).apply();
+                askBatteryExemption();
+                if (Build.VERSION.SDK_INT >= 23 && ((android.os.PowerManager) getSystemService(POWER_SERVICE))
+                        .isIgnoringBatteryOptimizations(getPackageName()))
+                    Toast.makeText(this, "이미 배터리 최적화에서 제외되어 있습니다", Toast.LENGTH_SHORT).show();
+                return true;
         }
         return super.onOptionsItemSelected(item);
     }
