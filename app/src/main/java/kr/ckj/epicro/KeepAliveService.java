@@ -63,6 +63,8 @@ public class KeepAliveService extends Service {
         createChannels(this);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CH_KEEP) : new Notification.Builder(this);
+        // Android 12+: 기본은 알림을 최대 10초 늦게 띄움 → 즉시 표시
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         Notification n = b.setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("epicro 원격 켜짐")
                 .setContentText("백그라운드에서 연결 유지 중")
