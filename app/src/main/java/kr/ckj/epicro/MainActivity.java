@@ -56,6 +56,9 @@ public class MainActivity extends Activity {
             "live:e.live&&e.liveAt?Object.assign({},e.live,{receivedAt:new Date(e.liveAt).toISOString()}):null};}));" +
             "}catch(x){return null;}})()";
 
+    /** 가로 화면: 전체 자판도 게임 배치처럼 영상 위에 반투명하게 겹침 (사이트 화면에 스타일 덧씌움) */
+    private static final String JS_APP_CSS = "(function(){if(document.getElementById('epicro-app-css'))return;var s=document.createElement('style');s.id='epicro-app-css';s.textContent=\"@media (orientation: landscape) and (max-height: 600px) {.viewer-kbd:not(.game){position:absolute;left:0;right:0;bottom:0;z-index:2;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right));background:none!important;pointer-events:none;}.viewer-kbd:not(.game) .kbd-row button{pointer-events:auto;background:rgba(32,33,38,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}.viewer-kbd:not(.game) .kbd-row button.down{background:rgba(90,94,120,.8)!important;}.viewer-kbd:not(.game) .kbd-row button[aria-pressed=\\\"true\\\"]{background:rgba(74,79,154,.85)!important;}}\";(document.head||document.documentElement).appendChild(s);})()";
+
     private static final String JS_RESUME_VIDEO =
             "document.querySelectorAll('video').forEach(function(v){if(v.paused&&v.srcObject){v.play().catch(function(){});}})";
 
@@ -176,6 +179,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
+                view.evaluateJavascript(JS_APP_CSS, null);
                 // 백그라운드 알림 확인용 로그인 정보 (이 폰 앱 내부에만 저장)
                 String ck = CookieManager.getInstance().getCookie("https://epicro.kr");
                 if (ck != null) getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putString("cookie", ck).apply();
