@@ -133,6 +133,22 @@ public class MainActivity extends Activity {
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(web, false);
 
+        // 사이트의 '전체 화면' 버튼 지원 (원격 영상)
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override
+            public void onShowCustomView(android.view.View view, CustomViewCallback callback) {
+                if (fullView != null) { callback.onCustomViewHidden(); return; }
+                fullView = view;
+                fullCallback = callback;
+                ((android.widget.FrameLayout) getWindow().getDecorView()).addView(view,
+                        new android.widget.FrameLayout.LayoutParams(-1, -1));
+                setImmersive(true);
+            }
+
+            @Override
+            public void onHideCustomView() { exitFullView(); }
+        });
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -149,7 +165,7 @@ public class MainActivity extends Activity {
                 if (view != web) return true;
                 WebView old = web;
                 webPaused = false;
-                remoteOn = false;
+                setRemote(false);
                 setupWebView();
                 web.resumeTimers(); // 정지 상태였을 수 있음 (전역 설정)
                 old.destroy();
@@ -172,6 +188,89 @@ public class MainActivity extends Activity {
     }
 
     private boolean alertDialogShown = false;
+
+    // ---- 원격 중 최적화 ----
+    private android.view.View fullView;
+    private android.webkit.WebChromeClient.CustomViewCallback fullCallback;
+    private android.net.wifi.WifiManager.WifiLock lowLatencyLock;
+    private boolean tuned = false;
+
+    private void setRemote(boolean on) {
+        remoteOn = on;
+        applyRemoteTuning(on);
+    }
+
+    /** 원격 중에만: 와이파이 저지연 · 화면 꺼짐 방지 · 최고 주사율 */
+    private void applyRemoteTuning(boolean on) {
+        if (on == tuned) return;
+        tuned = on;
+        android.view.Window w = getWindow();
+        // 2. 화면 꺼짐 방지
+        if (on) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // 1. 와이파이 저지연 (폰 와이파이 절전에 의한 지연·손실 감소, 앱을 보고 있을 때 적용)
+        try {
+            if (on) {
+                if (lowLatencyLock == null) {
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                    int mode = Build.VERSION.SDK_INT >= 29
+                            ? android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    lowLatencyLock = wm.createWifiLock(mode, "epicro:remote");
+                    lowLatencyLock.setReferenceCounted(false);
+                }
+                lowLatencyLock.acquire();
+            } else if (lowLatencyLock != null && lowLatencyLock.isHeld()) {
+                lowLatencyLock.release();
+            }
+        } catch (Exception ignored) { }
+        // 4. 최고 주사율 요청 (삼성 가변 주사율이 낮추지 않게)
+        try {
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            if (on && Build.VERSION.SDK_INT >= 23) {
+                android.view.Display d = getWindowManager().getDefaultDisplay();
+                android.view.Display.Mode cur = d.getMode(), best = cur;
+                for (android.view.Display.Mode m : d.getSupportedModes()) {
+                    if (m.getPhysicalWidth() == cur.getPhysicalWidth() && m.getPhysicalHeight() == cur.getPhysicalHeight()
+                            && m.getRefreshRate() > best.getRefreshRate()) best = m;
+                }
+                lp.preferredDisplayModeId = best.getModeId();
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                lp.preferredDisplayModeId = 0;
+            }
+            w.setAttributes(lp);
+        } catch (Exception ignored) { }
+        if (!on && fullView != null) exitFullView();
+    }
+
+    private void exitFullView() {
+        if (fullView == null) return;
+        ((android.widget.FrameLayout) getWindow().getDecorView()).removeView(fullView);
+        fullView = null;
+        setImmersive(false);
+        if (fullCallback != null) { try { fullCallback.onCustomViewHidden(); } catch (Exception ignored) { } }
+        fullCallback = null;
+    }
+
+    /** 상태 표시줄·내비게이션 바·상단 바 숨김 (아래에서 쓸어올리면 잠깐 보임) */
+    private void setImmersive(boolean on) {
+        android.view.View d = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                if (on) {
+                    c.hide(android.view.WindowInsets.Type.systemBars());
+                    c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                } else c.show(android.view.WindowInsets.Type.systemBars());
+            }
+        } else {
+            d.setSystemUiVisibility(on
+                    ? android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                      | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    : 0);
+        }
+        if (getActionBar() != null) { if (on) getActionBar().hide(); else getActionBar().show(); }
+    }
 
     /** 앱 켜짐·원격 중: 화면에 떠 있는 실시간 데이터로 비교 (통신 없음) */
     private void checkAlertsFromPage() {
@@ -248,7 +347,7 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(JS_REMOTE, v -> {
             boolean on = "true".equals(v);
             boolean changed = on != remoteOn;
-            remoteOn = on;
+            setRemote(on);
             if (changed && inBackground) {
                 if (on) enterBackgroundRemote(); else enterBackgroundIdle();
             }
@@ -350,6 +449,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (fullView != null) { exitFullView(); return; } // 전체 화면이면 먼저 전체 화면만 닫음
         if (web.canGoBack()) web.goBack(); else super.onBackPressed();
     }
 
@@ -385,7 +485,7 @@ public class MainActivity extends Activity {
         } else {
             // 방금 원격을 열었을 수도 있으니 확인 후 결정
             web.evaluateJavascript(JS_REMOTE, v -> {
-                remoteOn = "true".equals(v);
+                setRemote("true".equals(v));
                 if (!inBackground) return;
                 if (remoteOn) enterBackgroundRemote(); else enterBackgroundIdle();
             });
@@ -445,6 +545,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        applyRemoteTuning(false);
         KeepAliveService.stop(this);
         super.onDestroy();
     }
