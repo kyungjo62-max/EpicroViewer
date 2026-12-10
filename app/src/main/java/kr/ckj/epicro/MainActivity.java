@@ -41,8 +41,13 @@ public class MainActivity extends Activity {
     private static final int ALERT_NOTI_ID = 2;
 
     /** 원격 화면이 열려 있으면 '끝내기' 버튼이 보임 */
+    /**
+     * 원격 화면(.viewer)이 열려 있으면 원격 켜짐. 사이트는 원격을 끝낼 때 이 화면을 지움.
+     * ('끝내기' 버튼은 전체 화면에서 숨겨지므로 버튼으로 판단하지 않음)
+     */
     private static final String JS_REMOTE =
-            "(function(){var b=document.querySelectorAll('button');" +
+            "(function(){if(document.querySelector('.viewer'))return true;" +
+            "var b=document.querySelectorAll('button');" +
             "for(var i=0;i<b.length;i++){var e=b[i];" +
             "if((e.textContent||'').trim()==='끝내기'&&e.getClientRects().length>0)return true;}" +
             "return false;})()";
