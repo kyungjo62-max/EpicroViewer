@@ -328,6 +328,25 @@
     grid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
+  var selfClick = false;
+  /** 천지인 패널 닫기 */
+  function closePanel(viewerEl) {
+    var p = viewerEl.querySelector('.ep-cji'); if (!p || p.hidden) return;
+    p.hidden = true; viewerEl.classList.remove('ep-side');
+    var b = viewerEl.querySelector('.ep-btn'); if (b) b.setAttribute('aria-pressed', 'false');
+    setTimeout(relayout, 0);
+  }
+  /** 사이트 자판(⌨) 버튼을 누르면 천지인은 닫음 (둘이 같이 켜지지 않게) */
+  function watchSiteKb(viewerEl) {
+    var bar = viewerEl.querySelector('.viewer-bar');
+    if (!bar || bar.__epKb) return;
+    bar.__epKb = true;
+    bar.addEventListener('click', function (e) {
+      if (selfClick || !e.target.closest('.viewer-kb')) return;
+      closePanel(viewerEl);
+    }, true);
+  }
+
   /** 상단 줄에 [천지인] 버튼이 없으면 붙임 (사이트가 줄을 다시 그려도 다시 붙음) */
   function ensureButton(viewerEl) {
     var bar = viewerEl.querySelector('.viewer-bar');
@@ -346,7 +365,7 @@
       if (!p.hidden) {
         var site = viewerEl.querySelector('.viewer-kbd');
         var b2 = viewerEl.querySelector('.viewer-bar');
-        if (site && !site.hidden) { var kbBtn = b2 && b2.querySelector('.viewer-kb'); if (kbBtn) kbBtn.click(); }
+        if (site && !site.hidden) { var kbBtn = b2 && b2.querySelector('.viewer-kb'); if (kbBtn) { selfClick = true; try { kbBtn.click(); } finally { selfClick = false; } } }
       }
       setTimeout(relayout, 0);
     });
@@ -356,7 +375,10 @@
   setInterval(function () {
     var el = document.querySelector('.viewer');
     if (!el) return;
-    ensurePanel(el); ensureButton(el);
+    ensurePanel(el); ensureButton(el); watchSiteKb(el);
+    // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
+    var site = el.querySelector('.viewer-kbd');
+    if (site && !site.hidden && panel && !panel.hidden) closePanel(el);
     var v = viewer(), btn = el.querySelector('.ep-btn');
     if (btn) btn.hidden = !(v && v.control);
     if (panel && !panel.hidden && !(v && v.control)) { panel.hidden = true; el.classList.remove('ep-side'); if (btn) btn.setAttribute('aria-pressed', 'false'); relayout(); }
