@@ -36,16 +36,19 @@
           if (i < n && isCons(j[i]) && DBL[T + j[i]] && !(i + 1 < n && isVowel(j[i + 1]))) { T = DBL[T + j[i]]; i++; }
         }
         out += String.fromCharCode(0xAC00 + (CHO.indexOf(L) * 21 + JUNG.indexOf(V)) * 28 + JONG.indexOf(T));
+      } else if (isCons(c) && i + 1 < n && DBL[c + j[i + 1]] && !(i + 2 < n && isVowel(j[i + 2]))) {
+        out += DBL[c + j[i + 1]]; i += 2; // PC 두벌식도 ㄱ+ㅅ 를 ㄳ 으로 합침
       } else { out += c; i++; }
     }
     return out;
   }
 
+  var CYCLE = 800; // 같은 자음 키를 이 시간 안에 다시 누르면 다음 자음으로
   function Composer() { this.els = []; this.lastGroup = null; this.lastAt = 0; }
   Composer.prototype.cons = function (g, now) {
     var last = this.els[this.els.length - 1], list = GROUPS[g];
-    now = now || Date.now();
-    if (last && last.t === 'c' && last.g === g && this.lastGroup === g && now - this.lastAt < 1200) {
+    if (now == null) now = Date.now();
+    if (last && last.t === 'c' && last.g === g && this.lastGroup === g && now - this.lastAt < CYCLE) {
       last.i = (last.i + 1) % list.length; last.c = list[last.i];
     } else this.els.push({ t: 'c', g: g, i: 0, c: list[0] });
     this.lastGroup = g; this.lastAt = now;
@@ -53,12 +56,20 @@
   Composer.prototype.stroke = function (s) {
     var last = this.els[this.els.length - 1];
     if (last && last.t === 'v') {
+      if (last.s === '··' && s === '·') { last.s = '·'; this.lastGroup = null; return; } // 점 세 번 → 한 점
       var cand = last.s + s;
       if (VOWEL[cand] || PARTIAL[cand]) { last.s = cand; this.lastGroup = null; return; }
     }
     // ㆍ 다음에 바로 이어지지 않는 점은 새 모음으로
     this.els.push({ t: 'v', s: s });
     this.lastGroup = null;
+  };
+  /** 자음 바로 뒤 띄어쓰기 = 끊기 (같은 자음을 이어 칠 때). 끊었으면 true */
+  Composer.prototype.brk = function (now) {
+    var last = this.els[this.els.length - 1];
+    if (now == null) now = Date.now();
+    if (last && last.t === 'c' && this.lastGroup && now - this.lastAt < CYCLE) { this.lastGroup = null; return true; }
+    return false;
   };
   Composer.prototype.char = function (c) { this.els.push({ t: 'x', c: c }); this.lastGroup = null; };
   Composer.prototype.back = function () {
@@ -113,10 +124,10 @@
 
   // ===== 원격 화면 자판 패널 =====
   var css =
-    '.ep-cji{display:flex;flex-direction:column;gap:4px;padding:4px 4px max(4px,env(safe-area-inset-bottom));background:#0b0b0d;user-select:none;-webkit-user-select:none;touch-action:none}' +
-    '.ep-cji[hidden]{display:none}' +
+    '.ep-cji{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:4px 4px max(4px,env(safe-area-inset-bottom));background:#0b0b0d;user-select:none;-webkit-user-select:none;touch-action:none}' +
+    '.ep-cji[hidden],.ep-pre[hidden]{display:none}' +
     '.ep-pre{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 6px;border-radius:6px;background:#1c1d21;color:#f0eee9;font-size:17px}' +
-    '.ep-pre span{flex:1;overflow-x:auto;white-space:nowrap}.ep-pre span:empty::before{content:"입력하고 ↵ 를 누르면 PC 로 보냅니다";color:#77757a;font-size:13px}' +
+    '.ep-pre span{flex:1;overflow:hidden;white-space:nowrap}.ep-pre span:empty::before{content:"입력하고 ↵ 를 누르면 PC 로 보냅니다";color:#77757a;font-size:13px}' +
     '.ep-grid{display:grid;gap:4px}.ep-k{display:flex;align-items:center;justify-content:center;height:46px;border-radius:6px;background:#2a2b30;color:#f0eee9;font-size:19px}' +
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
@@ -128,11 +139,11 @@
   try { var sh = new CSSStyleSheet(); sh.replaceSync(css); document.adoptedStyleSheets = document.adoptedStyleSheets.concat([sh]); }
   catch (e) { try { var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); } catch (e2) { } }
 
-  var comp = new Composer(), mode = 'ko', shift = false;
+  var comp = new Composer(), mode = 'ko', shift = false, prevMode = 'ko';
   var LAYOUT = {
     ko: [['ㅣ', 'ㆍ', 'ㅡ', '⌫'], ['ㄱㅋ', 'ㄴㄹ', 'ㄷㅌ', '↵'], ['ㅂㅍ', 'ㅅㅎ', 'ㅈㅊ', '.,?!'], ['!#1|한/영', 'ㅇㅁ', '␣', 'Esc']],
     en: [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'], ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '⌫'], ['⇧', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '.', '↵'], ['!#1', '한/영', '␣', 'Esc']],
-    sym: [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], ['!', '@', '#', '$', '%', '^', '&', '*', '(', ')'], ['-', '_', '=', '+', '/', '?', ':', ';', "'", '"'], [',', '.', '~', '[', ']', '<', '>', '\\', '|', '⌫'], ['한/영', '␣', 'Esc', '↵']]
+    sym: [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'], ['!', '@', '#', '$', '%', '^', '&', '*', '(', ')'], ['-', '_', '=', '+', '/', '?', ':', ';', "'", '"'], [',', '.', '~', '[', ']', '<', '>', '\\', '|', '⌫'], ['BACK', '␣', 'Esc', '↵']]
   };
   var CONS_KEY = { 'ㄱㅋ': 'g', 'ㄴㄹ': 'n', 'ㄷㅌ': 'd', 'ㅂㅍ': 'b', 'ㅅㅎ': 's', 'ㅈㅊ': 'j', 'ㅇㅁ': 'o' };
   var STROKE = { 'ㅣ': 'ㅣ', 'ㆍ': '·', 'ㅡ': 'ㅡ' };
@@ -143,10 +154,19 @@
   function sendRaw(msg) { var v = viewer(); if (!v || typeof viewerSend !== 'function') return false; viewerSend(v, msg); return true; }
 
   // 키를 순서대로 조금씩 띄워 보냄 (PC 입력기가 따라오게)
-  var queue = [], busy = false;
+  var queue = [], busy = false, shiftHeld = false;
   function pump() {
     if (!queue.length) { busy = false; return; }
-    busy = true; var m = queue.shift(); sendRaw(m); setTimeout(pump, 12);
+    busy = true; var m = queue.shift();
+    try {
+      if (!sendRaw(m)) throw new Error('no viewer');
+      if (m.k === 'Shift') shiftHeld = !!m.down;
+    } catch (e) {
+      // 보내기 실패: 남은 키는 버리고, 눌린 Shift 는 풀어 둠
+      queue = [];
+      if (shiftHeld) { try { sendRaw({ t: 'key', k: 'Shift', down: false }); } catch (e2) { } shiftHeld = false; }
+    }
+    setTimeout(pump, 12);
   }
   function enqueue(m) { queue.push(m); if (!busy) pump(); }
   function tap(k, withShift) {
@@ -158,10 +178,22 @@
     var v = viewer(); if (!v) return;
     if (!!v.hangul !== on) { enqueue({ t: 'key', k: 'HangulMode' }); v.hangul = on; try { v.kbdBuild && v.kbdBuild(); } catch (e) { } }
   }
+  /** 조작 가능하면 true, 아니면 알림 띄우고 false */
+  function canSend() {
+    var v = viewer();
+    if (v && v.control) return true;
+    toast('PC 가 조작을 허용하지 않아 보낼 수 없습니다.');
+    return false;
+  }
+  /** PC 한/영만 바꿈 (앱이 아는 상태와 PC 가 어긋났을 때 바로잡기) */
+  function togglePcHangul() {
+    var v = viewer(); if (!v || !canSend()) return;
+    enqueue({ t: 'key', k: 'HangulMode' }); v.hangul = !v.hangul; try { v.kbdBuild && v.kbdBuild(); } catch (e) { }
+    toast('PC 한/영 전환 → ' + (v.hangul ? '한글' : '영문'));
+  }
   function sendText(text, withEnter) {
     var v = viewer();
-    if (!v) return;
-    if (!v.control) { toast('PC 가 조작을 허용하지 않아 보낼 수 없습니다.'); return; }
+    if (!v || !v.control) return;
     var keys = toKeys(text);
     for (var i = 0; i < keys.length; i++) {
       if (keys[i].ko !== null) setHangul(keys[i].ko);
@@ -171,7 +203,12 @@
   }
 
   var panel, preview, grid;
-  function refresh() { if (preview) preview.textContent = comp.text(); }
+  function refresh() {
+    if (preview) { preview.textContent = comp.text(); preview.scrollLeft = preview.scrollWidth; }
+    if (preview && preview.parentNode) preview.parentNode.hidden = mode !== 'ko';
+  }
+  /** 천지인에 쓰던 글자를 엔터 없이 먼저 보냄 (자판 전환 전) */
+  function flush() { var t = comp.text(); if (t && viewer() && viewer().control) { comp.clear(); sendText(t, false); } }
   function build() {
     grid.innerHTML = '';
     var rows = LAYOUT[mode];
@@ -180,18 +217,20 @@
       r.className = 'ep-grid';
       var cols = [];
       row.forEach(function (label) {
-        if (label === '!#1|한/영') { cols.push('.5fr .5fr'); return; }
         cols.push(label === '␣' ? (mode === 'ko' ? '1fr' : '3fr') : '1fr');
       });
       r.style.gridTemplateColumns = cols.join(' ');
       row.forEach(function (label) {
+        // 나뉜 칸은 한 칸 안에 작은 2칸을 넣어 위 줄과 세로선을 맞춤
+        var host = r;
+        if (label === '!#1|한/영') { host = document.createElement('div'); host.className = 'ep-grid'; host.style.gridTemplateColumns = '1fr 1fr'; r.appendChild(host); }
         (label === '!#1|한/영' ? ['!#1', '한/영'] : [label]).forEach(function (l) {
           var b = document.createElement('div');
-          b.className = 'ep-k' + (/^(⌫|↵|⇧|!#1|한\/영|Esc|␣|\.,\?!)$/.test(l) ? ' f' : '');
+          b.className = 'ep-k' + (/^(⌫|↵|⇧|!#1|한\/영|Esc|␣|BACK|\.,\?!)$/.test(l) ? ' f' : '');
           if (l === '⇧' && shift) b.className += ' on';
-          b.textContent = l === '␣' ? '' : (mode === 'en' && shift && l.length === 1 && /[a-z]/.test(l) ? l.toUpperCase() : l);
+          b.textContent = l === '␣' ? '' : l === 'BACK' ? (prevMode === 'en' ? 'abc' : '가') : (mode === 'en' && shift && l.length === 1 && /[a-z]/.test(l) ? l.toUpperCase() : l);
           b.dataset.k = l;
-          r.appendChild(b);
+          host.appendChild(b);
         });
       });
       grid.appendChild(r);
@@ -199,13 +238,38 @@
   }
   function press(l) {
     var now = Date.now();
-    if (l === '↵') { var t = comp.text(); comp.clear(); refresh(); sendText(t, true); return; }
-    if (l === '⌫') { if (!comp.back()) tap('Backspace', false); refresh(); return; }
-    if (l === 'Esc') { comp.clear(); refresh(); tap('Escape', false); return; }
-    if (l === '한/영') { mode = mode === 'ko' ? 'en' : 'ko'; shift = false; build(); return; }
-    if (l === '!#1') { mode = mode === 'sym' ? 'ko' : 'sym'; build(); return; }
-    if (l === '⇧') { shift = !shift; build(); return; }
-    if (l === '␣') { comp.char(' '); refresh(); return; }
+    // 영문·기호: 누르는 즉시 PC 로
+    if (mode !== 'ko') {
+      if (l === '한/영') { // 영문 → 천지인, PC 한/영도 전환
+        mode = 'ko'; shift = false; build(); refresh();
+        var v0 = viewer(); if (v0 && v0.control) setHangul(true);
+        return;
+      }
+      if (l === '!#1' || l === 'BACK') { if (mode === 'sym') { mode = prevMode; } else { prevMode = mode; mode = 'sym'; } shift = false; build(); refresh(); return; }
+      if (l === '⇧') { shift = !shift; build(); return; }
+      if (!canSend()) return;
+      if (l === '↵') { tap('Enter', false); return; }
+      if (l === '⌫') { tap('Backspace', false); return; }
+      if (l === 'Esc') { tap('Escape', false); return; }
+      if (l === '␣') { tap(' ', false); return; }
+      if (l.length === 1) {
+        var ch = mode === 'en' && shift && /[a-z]/.test(l) ? l.toUpperCase() : l;
+        toKeys(ch).forEach(function (kk) { if (kk.ko === false) setHangul(false); tap(kk.k, kk.shift); });
+        if (shift) { shift = false; build(); }
+      }
+      return;
+    }
+    if (l === '↵') { if (!canSend()) return; var t = comp.text(); comp.clear(); refresh(); sendText(t, true); return; }
+    if (l === '⌫') { if (!comp.back()) { if (canSend()) tap('Backspace', false); } refresh(); return; }
+    if (l === 'Esc') { if (canSend()) tap('Escape', false); return; } // 쓰던 글자는 지우지 않음
+    if (l === '한/영') {
+      // 쓰던 한글을 먼저 보내고, 자판 전환과 함께 PC 한/영도 바로 전환
+      flush(); mode = 'en'; shift = false; build(); refresh();
+      var v = viewer(); if (v && v.control) setHangul(false);
+      return;
+    }
+    if (l === '!#1') { flush(); prevMode = 'ko'; mode = 'sym'; build(); refresh(); return; }
+    if (l === '␣') { if (!comp.brk(now)) comp.char(' '); refresh(); return; }
     if (l === '.,?!') {
       var last = comp.els[comp.els.length - 1];
       if (last && last.t === 'x' && PUNCT.indexOf(last.c) >= 0 && now - punctAt < 1200) { punctIdx = (punctIdx + 1) % PUNCT.length; last.c = PUNCT[punctIdx]; }
@@ -222,51 +286,77 @@
   }
   function relayout() { try { var v = viewer(); if (v && typeof viewerLayout === 'function') viewerLayout(v); } catch (e) { } }
 
-  function attach(viewerEl) {
-    if (viewerEl.querySelector('.ep-cji')) return;
+  var LONG = 500;          // 한/영 길게 = PC 한/영만 전환
+  var REPEAT_DELAY = 400, REPEAT_EVERY = 70; // ⌫ 길게 = 반복 지우기
+
+  /** 패널(자판)이 없으면 만들어 붙임 */
+  function ensurePanel(viewerEl) {
+    var p = viewerEl.querySelector('.ep-cji');
+    if (p) { panel = p; preview = p.querySelector('.ep-pre span'); grid = p.querySelector('.ep-keys'); return; }
     panel = document.createElement('div'); panel.className = 'ep-cji'; panel.hidden = true;
     var pre = document.createElement('div'); pre.className = 'ep-pre';
     preview = document.createElement('span'); pre.appendChild(preview);
-    grid = document.createElement('div'); grid.style.display = 'flex'; grid.style.flexDirection = 'column'; grid.style.gap = '4px';
+    grid = document.createElement('div'); grid.className = 'ep-keys'; grid.style.display = 'flex'; grid.style.flexDirection = 'column'; grid.style.gap = '4px';
     panel.appendChild(pre); panel.appendChild(grid);
     viewerEl.appendChild(panel);
     comp.clear(); mode = 'ko'; shift = false; build(); refresh();
-    var held = null;
+
+    // 손가락마다 따로 추적 (두 손가락 눌림 표시 남지 않게)
+    var touches = {};
     grid.addEventListener('pointerdown', function (e) {
       var b = e.target.closest('.ep-k'); if (!b) return;
-      e.preventDefault(); b.classList.add('down'); held = b;
+      e.preventDefault(); b.classList.add('down');
       try { navigator.vibrate && navigator.vibrate(8); } catch (x) { }
-      press(b.dataset.k);
+      var k = b.dataset.k, t = { b: b, k: k, timer: null, rep: null, done: false };
+      touches[e.pointerId] = t;
+      if (k === '한/영') {
+        t.timer = setTimeout(function () { t.done = true; togglePcHangul(); try { navigator.vibrate && navigator.vibrate(30); } catch (x) { } }, LONG);
+        return; // 짧게 눌렀는지는 손을 뗄 때 판단
+      }
+      press(k);
+      if (k === '⌫') t.timer = setTimeout(function () { t.rep = setInterval(function () { press('⌫'); }, REPEAT_EVERY); }, REPEAT_DELAY);
     });
-    var up = function () { if (held) { held.classList.remove('down'); held = null; } };
-    grid.addEventListener('pointerup', up); grid.addEventListener('pointercancel', up);
+    var end = function (e, cancelled) {
+      var t = touches[e.pointerId]; if (!t) return;
+      delete touches[e.pointerId];
+      clearTimeout(t.timer); clearInterval(t.rep);
+      t.b.classList.remove('down');
+      if (t.k === '한/영' && !t.done && !cancelled) press('한/영');
+    };
+    grid.addEventListener('pointerup', function (e) { end(e, false); });
+    grid.addEventListener('pointercancel', function (e) { end(e, true); });
     grid.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-
-    // 상단 줄에 [한글] 버튼: 누르면 천지인 패널 열기/닫기 (사이트 자판은 닫음)
-    var bar = viewerEl.querySelector('.viewer-bar');
-    if (bar && !bar.querySelector('.ep-btn')) {
-      var btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'ep-btn'; btn.textContent = '한글'; btn.setAttribute('aria-pressed', 'false');
-      var kb = bar.querySelector('.viewer-kb');
-      if (kb && kb.nextSibling) bar.insertBefore(btn, kb.nextSibling); else bar.appendChild(btn);
-      btn.addEventListener('click', function () {
-        panel.hidden = !panel.hidden;
-        btn.setAttribute('aria-pressed', String(!panel.hidden));
-        viewerEl.classList.toggle('ep-side', !panel.hidden);
-        if (!panel.hidden) {
-          var site = viewerEl.querySelector('.viewer-kbd');
-          if (site && !site.hidden) { var kbBtn = bar.querySelector('.viewer-kb'); if (kbBtn) kbBtn.click(); }
-        }
-        setTimeout(relayout, 0);
-      });
-    }
   }
 
-  // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [한글] 버튼을 보임
+  /** 상단 줄에 [천지인] 버튼이 없으면 붙임 (사이트가 줄을 다시 그려도 다시 붙음) */
+  function ensureButton(viewerEl) {
+    var bar = viewerEl.querySelector('.viewer-bar');
+    if (!bar || bar.querySelector('.ep-btn')) return;
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'ep-btn'; btn.textContent = '천지인';
+    var p0 = viewerEl.querySelector('.ep-cji');
+    btn.setAttribute('aria-pressed', String(!!(p0 && !p0.hidden)));
+    var kb = bar.querySelector('.viewer-kb');
+    if (kb && kb.nextSibling) bar.insertBefore(btn, kb.nextSibling); else bar.appendChild(btn);
+    btn.addEventListener('click', function () {
+      var p = viewerEl.querySelector('.ep-cji'); if (!p) return;
+      p.hidden = !p.hidden;
+      btn.setAttribute('aria-pressed', String(!p.hidden));
+      viewerEl.classList.toggle('ep-side', !p.hidden);
+      if (!p.hidden) {
+        var site = viewerEl.querySelector('.viewer-kbd');
+        var b2 = viewerEl.querySelector('.viewer-bar');
+        if (site && !site.hidden) { var kbBtn = b2 && b2.querySelector('.viewer-kb'); if (kbBtn) kbBtn.click(); }
+      }
+      setTimeout(relayout, 0);
+    });
+  }
+
+  // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
     var el = document.querySelector('.viewer');
     if (!el) return;
-    attach(el);
+    ensurePanel(el); ensureButton(el);
     var v = viewer(), btn = el.querySelector('.ep-btn');
     if (btn) btn.hidden = !(v && v.control);
     if (panel && !panel.hidden && !(v && v.control)) { panel.hidden = true; el.classList.remove('ep-side'); if (btn) btn.setAttribute('aria-pressed', 'false'); relayout(); }
