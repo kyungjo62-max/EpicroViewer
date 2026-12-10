@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
         setTitle("epicro 상태");
         updater = new Updater(this);
         KeepAliveService.createChannels(this);
+        AlertChecker.createChannel(this);
+        AlertJobService.schedule(this);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -150,12 +152,60 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
+                // 백그라운드 알림 확인용 로그인 정보 (이 폰 앱 내부에만 저장)
+                String ck = CookieManager.getInstance().getCookie("https://epicro.kr");
+                if (ck != null) getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putString("cookie", ck).apply();
                 if (url != null && (url.equals("https://epicro.kr/") || url.equals("https://epicro.kr/#home"))
                         && hasJoinUrl()) {
                     view.loadUrl(STATUS_URL);
                 }
             }
         });
+    }
+
+    private boolean alertDialogShown = false;
+
+    /** 앱을 켤 때: 5분 넘게 확인 안 했으면 바로 확인 → 그동안 온(못 본) 알림 띄우기 */
+    private void checkAlertsOnResume() {
+        if (!AlertChecker.enabled(this)) return;
+        final AlertChecker ac = new AlertChecker(this);
+        long last = getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).getLong("last_check", 0);
+        new Thread(() -> {
+            if (System.currentTimeMillis() - last > 5 * 60_000L) ac.run();
+            handler.post(() -> {
+                if (isFinishing() || inBackground || alertDialogShown) return;
+                java.util.List<String> lines = ac.logLines(true, true);
+                if (lines.isEmpty()) return;
+                alertDialogShown = true;
+                new AlertDialog.Builder(this)
+                        .setTitle("못 본 알림 " + lines.size() + "개")
+                        .setMessage(android.text.TextUtils.join("\n\n", lines))
+                        .setPositiveButton("확인", null)
+                        .setNeutralButton("전체 기록", (d, w) -> showAlertLog())
+                        .setOnDismissListener(d -> alertDialogShown = false)
+                        .show();
+            });
+        }).start();
+    }
+
+    private void showAlertLog() {
+        AlertChecker ac = new AlertChecker(this);
+        java.util.List<String> lines = ac.logLines(false, true);
+        long last = getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).getLong("last_check", 0);
+        String head = last > 0 ? "마지막 확인: " + new java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.KOREA).format(new java.util.Date(last)) + "\n\n" : "";
+        new AlertDialog.Builder(this)
+                .setTitle("알림 기록")
+                .setMessage(head + (lines.isEmpty() ? "아직 알림이 없습니다." : android.text.TextUtils.join("\n\n", lines)))
+                .setPositiveButton("닫기", null)
+                .setNeutralButton("지금 확인", (d, w) -> new Thread(() -> {
+                    int n = ac.run();
+                    handler.post(() -> {
+                        Toast.makeText(this, n < 0 ? "확인 실패 (로그인·네트워크 확인)" : n == 0 ? "새 알림 없음" : "새 알림 " + n + "개", Toast.LENGTH_SHORT).show();
+                        if (n > 0) showAlertLog();
+                    });
+                }).start())
+                .setNegativeButton("기록 지우기", (d, w) -> ac.clearLog())
+                .show();
     }
 
     /** 배터리 최적화 제외 요청 (원격 중 백그라운드 통신이 제한되지 않게). 한 번 거절하면 다시 묻지 않음 */
@@ -236,12 +286,15 @@ public class MainActivity extends Activity {
         menu.add(0, 5, 4, "로그아웃 (쿠키 삭제)");
         menu.add(0, 6, 5, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
         menu.add(0, 7, 6, "배터리 최적화 제외 설정");
+        menu.add(0, 8, 2, "알림 기록");
+        menu.add(0, 9, 7, "백그라운드 알림 끄기");
         return true;
     }
 
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(3).setTitle(autoRefresh ? "자동 새로고침 끄기" : "자동 새로고침 켜기 (1분)");
+        menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (30분)");
         return true;
     }
 
@@ -258,6 +311,15 @@ public class MainActivity extends Activity {
                 askJoinUrl();
                 return true;
             case 6: updater.check(true); return true;
+            case 8: showAlertLog(); return true;
+            case 9: {
+                boolean on = !AlertChecker.enabled(this);
+                getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", on).apply();
+                if (on) AlertJobService.schedule(this); else AlertJobService.cancel(this);
+                Toast.makeText(this, on ? "30분마다 상태를 확인해 알려드립니다" : "백그라운드 알림을 껐습니다", Toast.LENGTH_SHORT).show();
+                invalidateOptionsMenu();
+                return true;
+            }
             case 7:
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("battery_asked", false).apply();
                 askBatteryExemption();
@@ -288,6 +350,7 @@ public class MainActivity extends Activity {
         wakeWeb();
         handler.removeCallbacks(remotePoll);
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
+        checkAlertsOnResume();
         // 원격 꺼진 상태로 일정 시간 이상 쉬다 돌아오면 무조건 새로고침
         if ((wasPaused || (!remoteOn && away > STALE_MS)) && hasJoinUrl()) web.reload();
         // 원격 중 복귀: 백그라운드에서 멈춘 원격 영상 다시 재생 (연결은 그대로)
