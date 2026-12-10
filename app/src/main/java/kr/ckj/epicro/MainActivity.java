@@ -64,6 +64,17 @@ public class MainActivity extends Activity {
     /** 가로 화면: 전체 자판도 게임 배치처럼 영상 위에 반투명하게 겹침 (사이트 화면에 스타일 덧씌움) */
     private static final String JS_APP_CSS = "(function(){if(window.__epicroCss)return window.__epicroCss;var css=\"@media (orientation: landscape) and (max-height: 600px) {.viewer-kbd:not(.game){position:absolute;left:0;right:0;bottom:0;z-index:2;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right));background:none!important;pointer-events:none;}.viewer-kbd:not(.game) .kbd-row button{pointer-events:auto;background:rgba(32,33,38,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}.viewer-kbd:not(.game) .kbd-row button.down{background:rgba(90,94,120,.8)!important;}.viewer-kbd:not(.game) .kbd-row button[aria-pressed=\\\"true\\\"]{background:rgba(74,79,154,.85)!important;}}\";try{var sh=new CSSStyleSheet();sh.replaceSync(css);document.adoptedStyleSheets=document.adoptedStyleSheets.concat([sh]);return window.__epicroCss='adopted';}catch(e){}try{var ss=document.styleSheets;for(var i=0;i<ss.length;i++){try{ss[i].insertRule(css,ss[i].cssRules.length);return window.__epicroCss='insert';}catch(e){}}}catch(e){}try{var st=document.createElement('style');st.textContent=css;(document.head||document.documentElement).appendChild(st);return window.__epicroCss='style';}catch(e){}return 'fail';})()";
 
+    /** 가로 자판 배치 (0 전체 폭 · 1 영상 폭 · 2 양옆 분할): 원격 중 0.3초마다 영상 위치에 맞춰 자판 위치 조정 */
+    private static final String JS_KBD_LOOP = "(function(){if(window.__epKbdLoop)return;window.__epKbdLoop=1;var mq=matchMedia('(orientation: landscape) and (max-height: 600px)');function rows(k,f){var r=k.querySelectorAll('.kbd-row');for(var i=0;i<r.length;i++){var c=r[i].children,mid=Math.ceil(c.length/2);for(var j=0;j<c.length;j++)f(c[j],j===mid);}}function clear(k){k.style.left='';k.style.right='';k.style.width='';rows(k,function(e){e.style.marginLeft='';});}setInterval(function(){var k=document.querySelector('.viewer-kbd');if(!k)return;var m=window.__epKbdMode|0;if(m===0||k.hidden||k.classList.contains('game')||!mq.matches){clear(k);return;}var st=document.querySelector('.viewer-stage');if(!st)return;var a=st.parentElement.getBoundingClientRect(),x=a.left+st.offsetLeft,w=st.offsetWidth;if(m===1){k.style.left=x+'px';k.style.right='auto';k.style.width=w+'px';rows(k,function(e){e.style.marginLeft='';});}else{k.style.left='';k.style.right='';k.style.width='';rows(k,function(e,mid){e.style.marginLeft=mid?(w+'px'):'';});}},300);})()";
+    private static final String[] KBD_LAYOUTS = {"전체 폭 (영상 위에 겹침)", "영상 폭에 맞춤", "양옆 빈 공간으로 나눔"};
+
+    private int kbdLayout() { return getSharedPreferences(PREFS, MODE_PRIVATE).getInt("kbd_layout", 0); }
+
+    private void applyKbdLayout() {
+        if (web == null) return;
+        web.evaluateJavascript("window.__epKbdMode=" + kbdLayout() + ";" + JS_KBD_LOOP, null);
+    }
+
     private static final String JS_RESUME_VIDEO =
             "document.querySelectorAll('video').forEach(function(v){if(v.paused&&v.srcObject){v.play().catch(function(){});}})";
 
@@ -185,6 +196,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
                 view.evaluateJavascript(JS_APP_CSS, null);
+                applyKbdLayout();
                 // 백그라운드 알림 확인용 로그인 정보 (이 폰 앱 내부에만 저장)
                 String ck = CookieManager.getInstance().getCookie("https://epicro.kr");
                 if (ck != null) getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putString("cookie", ck).apply();
@@ -306,7 +318,7 @@ public class MainActivity extends Activity {
 
     /** 앱 켜짐·원격 중: 화면에 떠 있는 실시간 데이터로 비교 (통신 없음) */
     private void checkAlertsFromPage() {
-        if (web != null && !webPaused) web.evaluateJavascript(JS_APP_CSS, null);
+        if (web != null && !webPaused) { web.evaluateJavascript(JS_APP_CSS, null); applyKbdLayout(); }
         if (web == null || webPaused || !AlertChecker.enabled(this)) return;
         final boolean seen = !inBackground; // 앱을 보고 있을 때 온 알림은 '본 것'으로
         web.evaluateJavascript(JS_DEVICES, v -> {
@@ -438,6 +450,7 @@ public class MainActivity extends Activity {
         menu.add(0, 6, 5, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
         menu.add(0, 7, 6, "배터리 최적화 제외 설정");
         menu.add(0, 8, 2, "알림 기록");
+        menu.add(0, 10, 3, "가로 자판 배치");
         menu.add(0, 9, 7, "백그라운드 알림 끄기");
         return true;
     }
@@ -461,6 +474,17 @@ public class MainActivity extends Activity {
                 return true;
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;
+            case 10:
+                new AlertDialog.Builder(this)
+                        .setTitle("가로 자판 배치 (원격 · 전체 자판)")
+                        .setSingleChoiceItems(KBD_LAYOUTS, kbdLayout(), (d, w) -> {
+                            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("kbd_layout", w).apply();
+                            applyKbdLayout();
+                            d.dismiss();
+                        })
+                        .setNegativeButton("닫기", null)
+                        .show();
+                return true;
             case 9: {
                 boolean on = !AlertChecker.enabled(this);
                 getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", on).apply();
