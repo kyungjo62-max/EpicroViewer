@@ -36,7 +36,6 @@ public class MainActivity extends Activity {
     private static final String STATUS_URL = "https://epicro.kr/#status";
     private static final String PREFS = "epicro";
     private static final String KEY_JOIN = "join_url";
-    private static final long AUTO_REFRESH_MS = 60_000L;      // 자동 새로고침 (1분)
     private static final long REMOTE_POLL_MS = 3_000L;        // 원격 상태 확인 주기
     private static final long BG_ALERT_MS = 5 * 60_000L;      // 원격 켜진 채 백그라운드 5분 → 알림
     private static final int ALERT_NOTI_ID = 2;
@@ -62,20 +61,12 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean autoRefresh = true;
     private boolean remoteOn = false;
     private boolean inBackground = false;
     private boolean webPaused = false;
     private long bgSince = 0L;
     private static final long STALE_MS = 10_000L; // 이 이상 백그라운드였으면 복귀 시 새로고침
     private Updater updater;
-
-    private final Runnable refreshTask = new Runnable() {
-        @Override public void run() {
-            if (autoRefresh && !remoteOn && !inBackground && web != null) web.reload();
-            handler.postDelayed(this, AUTO_REFRESH_MS);
-        }
-    };
 
     private final Runnable remotePoll = new Runnable() {
         @Override public void run() {
@@ -310,7 +301,6 @@ public class MainActivity extends Activity {
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(0, 1, 0, "새로고침").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(0, 2, 1, "상태 화면");
-        menu.add(0, 3, 2, "자동 새로고침 끄기");
         menu.add(0, 4, 3, "다시 로그인 (키 링크)");
         menu.add(0, 5, 4, "로그아웃 (쿠키 삭제)");
         menu.add(0, 6, 5, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
@@ -322,7 +312,6 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
-        menu.findItem(3).setTitle(autoRefresh ? "자동 새로고침 끄기" : "자동 새로고침 켜기 (1분)");
         menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (15분)");
         return true;
     }
@@ -332,7 +321,6 @@ public class MainActivity extends Activity {
         switch (item.getItemId()) {
             case 1: web.reload(); return true;
             case 2: web.loadUrl(STATUS_URL); return true;
-            case 3: autoRefresh = !autoRefresh; invalidateOptionsMenu(); return true;
             case 4: askJoinUrl(); return true;
             case 5:
                 CookieManager.getInstance().removeAllCookies(v -> CookieManager.getInstance().flush());
@@ -386,14 +374,11 @@ public class MainActivity extends Activity {
         if (remoteOn) {
             handler.postDelayed(() -> { if (web != null) web.evaluateJavascript(JS_RESUME_VIDEO, null); }, 300);
         }
-        handler.removeCallbacks(refreshTask);
-        handler.postDelayed(refreshTask, AUTO_REFRESH_MS);
     }
 
     @Override protected void onPause() {
         inBackground = true;
         bgSince = SystemClock.elapsedRealtime();
-        handler.removeCallbacks(refreshTask);
         CookieManager.getInstance().flush();
         if (remoteOn || webPaused) {
             if (remoteOn) enterBackgroundRemote(); else enterBackgroundIdle();
