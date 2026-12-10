@@ -52,8 +52,7 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          NOTES: ${{ github.event.head_commit.message }}
         run: |
           gh release create "v${GITHUB_RUN_NUMBER}" epicro.apk \
             --title "v${GITHUB_RUN_NUMBER}" \
-            --notes "$NOTES" --latest
+            --notes-file CHANGELOG.md --latest
