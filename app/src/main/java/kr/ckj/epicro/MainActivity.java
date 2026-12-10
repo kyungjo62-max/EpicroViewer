@@ -54,6 +54,8 @@ public class MainActivity extends Activity {
     private boolean remoteOn = false;
     private boolean inBackground = false;
     private boolean webPaused = false;
+    private long bgSince = 0L;
+    private static final long STALE_MS = 10_000L; // 이 이상 백그라운드였으면 복귀 시 새로고침
     private Updater updater;
 
     private final Runnable refreshTask = new Runnable() {
@@ -85,6 +87,22 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
 
+        setupWebView();
+
+        if (savedInstanceState != null) {
+            web.restoreState(savedInstanceState);
+        } else if (hasJoinUrl()) {
+            web.loadUrl(STATUS_URL);
+        } else {
+            askJoinUrl();
+        }
+
+        handler.postDelayed(remotePoll, REMOTE_POLL_MS);
+        if (savedInstanceState == null) updater.check(false);
+        handleIntent(getIntent());
+    }
+
+    private void setupWebView() {
         web = new WebView(this);
         setContentView(web);
 
@@ -111,6 +129,19 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                // 백그라운드에서 웹 엔진이 종료됨 → 새로 만들어 다시 불러옴 (앱 강제종료 방지)
+                if (view != web) return true;
+                WebView old = web;
+                webPaused = false;
+                remoteOn = false;
+                setupWebView();
+                old.destroy();
+                if (hasJoinUrl()) web.loadUrl(STATUS_URL);
+                return true;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
                 if (url != null && (url.equals("https://epicro.kr/") || url.equals("https://epicro.kr/#home"))
@@ -119,18 +150,6 @@ public class MainActivity extends Activity {
                 }
             }
         });
-
-        if (savedInstanceState != null) {
-            web.restoreState(savedInstanceState);
-        } else if (hasJoinUrl()) {
-            web.loadUrl(STATUS_URL);
-        } else {
-            askJoinUrl();
-        }
-
-        handler.postDelayed(remotePoll, REMOTE_POLL_MS);
-        if (savedInstanceState == null) updater.check(false);
-        handleIntent(getIntent());
     }
 
     /** 원격 상태 확인. 바뀌면 백그라운드 처리도 맞춰 바꿈 */
@@ -232,19 +251,23 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         boolean wasPaused = webPaused;
+        long away = bgSince == 0 ? 0 : SystemClock.elapsedRealtime() - bgSince;
+        bgSince = 0;
         inBackground = false;
         handler.removeCallbacks(bgAlert);
         cancelRemoteAlert();
         KeepAliveService.stop(this);
         if (webPaused) { web.onResume(); webPaused = false; }
         // 원격 꺼진 상태로 쉬다 돌아오면 바로 새로고침
-        if (wasPaused && hasJoinUrl()) web.reload();
+        // 원격 꺼진 상태로 일정 시간 이상 쉬다 돌아오면 무조건 새로고침
+        if ((wasPaused || (!remoteOn && away > STALE_MS)) && hasJoinUrl()) web.reload();
         handler.removeCallbacks(refreshTask);
         handler.postDelayed(refreshTask, AUTO_REFRESH_MS);
     }
 
     @Override protected void onPause() {
         inBackground = true;
+        bgSince = SystemClock.elapsedRealtime();
         handler.removeCallbacks(refreshTask);
         CookieManager.getInstance().flush();
         if (remoteOn || webPaused) {
