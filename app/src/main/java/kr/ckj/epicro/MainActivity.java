@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
             "}catch(x){return null;}})()";
 
     /** 가로 화면: 전체 자판도 게임 배치처럼 영상 위에 반투명하게 겹침 (사이트 화면에 스타일 덧씌움) */
-    private static final String JS_APP_CSS = "(function(){if(document.getElementById('epicro-app-css'))return;var s=document.createElement('style');s.id='epicro-app-css';s.textContent=\"@media (orientation: landscape) and (max-height: 600px) {.viewer-kbd:not(.game){position:absolute;left:0;right:0;bottom:0;z-index:2;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right));background:none!important;pointer-events:none;}.viewer-kbd:not(.game) .kbd-row button{pointer-events:auto;background:rgba(32,33,38,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}.viewer-kbd:not(.game) .kbd-row button.down{background:rgba(90,94,120,.8)!important;}.viewer-kbd:not(.game) .kbd-row button[aria-pressed=\\\"true\\\"]{background:rgba(74,79,154,.85)!important;}}\";(document.head||document.documentElement).appendChild(s);})()";
+    private static final String JS_APP_CSS = "(function(){if(window.__epicroCss)return window.__epicroCss;var css=\"@media (orientation: landscape) and (max-height: 600px) {.viewer-kbd:not(.game){position:absolute;left:0;right:0;bottom:0;z-index:2;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right));background:none!important;pointer-events:none;}.viewer-kbd:not(.game) .kbd-row button{pointer-events:auto;background:rgba(32,33,38,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}.viewer-kbd:not(.game) .kbd-row button.down{background:rgba(90,94,120,.8)!important;}.viewer-kbd:not(.game) .kbd-row button[aria-pressed=\\\"true\\\"]{background:rgba(74,79,154,.85)!important;}}\";try{var sh=new CSSStyleSheet();sh.replaceSync(css);document.adoptedStyleSheets=document.adoptedStyleSheets.concat([sh]);return window.__epicroCss='adopted';}catch(e){}try{var ss=document.styleSheets;for(var i=0;i<ss.length;i++){try{ss[i].insertRule(css,ss[i].cssRules.length);return window.__epicroCss='insert';}catch(e){}}}catch(e){}try{var st=document.createElement('style');st.textContent=css;(document.head||document.documentElement).appendChild(st);return window.__epicroCss='style';}catch(e){}return 'fail';})()";
 
     private static final String JS_RESUME_VIDEO =
             "document.querySelectorAll('video').forEach(function(v){if(v.paused&&v.srcObject){v.play().catch(function(){});}})";
@@ -301,6 +301,7 @@ public class MainActivity extends Activity {
 
     /** 앱 켜짐·원격 중: 화면에 떠 있는 실시간 데이터로 비교 (통신 없음) */
     private void checkAlertsFromPage() {
+        if (web != null && !webPaused) web.evaluateJavascript(JS_APP_CSS, null);
         if (web == null || webPaused || !AlertChecker.enabled(this)) return;
         final boolean seen = !inBackground; // 앱을 보고 있을 때 온 알림은 '본 것'으로
         web.evaluateJavascript(JS_DEVICES, v -> {
