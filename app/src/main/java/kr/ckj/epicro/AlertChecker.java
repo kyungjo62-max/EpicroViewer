@@ -81,7 +81,7 @@ public class AlertChecker {
         } catch (Exception e) {
             return -1;
         }
-        return process(devices, serverNow, phoneNow, false);
+        return process(devices, serverNow, phoneNow, false, false);
     }
 
     /** 앱 화면에 떠 있는 사이트의 실시간 데이터로 확인 (통신 없음). 시각은 폰 기준으로 넘어옴 */
@@ -89,11 +89,15 @@ public class AlertChecker {
         try {
             JSONArray devices = new JSONArray(json);
             long now = System.currentTimeMillis();
-            return process(devices, now, now, seen);
+            return process(devices, now, now, seen, true);
         } catch (Exception e) { return -1; }
     }
 
-    private synchronized int process(JSONArray devices, long serverNow, long phoneNow, boolean seen) {
+    /**
+     * fromPage: 앱 화면 데이터. 백그라운드에서 화면 수신이 늦어지면 PC 가 끊긴 것처럼 보이므로,
+     * 화면 데이터로는 'PC 연결 끊김'을 판단하지 않음 (서버 확인에서만 판단)
+     */
+    private synchronized int process(JSONArray devices, long serverNow, long phoneNow, boolean seen, boolean fromPage) {
         long skew = phoneNow - serverNow; // 서버 시각 → 폰 시각 보정
 
         JSONObject prev;
@@ -112,6 +116,11 @@ public class AlertChecker {
                 long recv = live != null ? parseIso(live.optString("receivedAt")) : 0;
                 boolean online = recv > 0 && serverNow - recv < OFFLINE_MS;
                 JSONObject pd = prev.optJSONObject("d:" + id);
+
+                if (fromPage && !online) { // 화면 데이터가 오래됨: 판단 보류, 직전 상태 유지
+                    if (pd != null) next.put("d:" + id, pd);
+                    continue;
+                }
 
                 JSONObject nd = new JSONObject();
                 nd.put("online", online);
