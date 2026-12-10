@@ -1,13 +1,19 @@
 package kr.ckj.epicro;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.webkit.CookieManager;
@@ -19,9 +25,10 @@ import android.widget.EditText;
 import android.widget.Toast;
 
 /**
- * epicro 상태 조회 전용 앱.
- * - 앱 안 WebView에서 로그인 → 쿠키 유지 → 상태 화면(#status) 표시
- * - 조회만: epicro.kr 밖 링크는 외부 브라우저로 넘김
+ * epicro 상태 조회 앱.
+ * - 원격 꺼짐: 백그라운드에서 멈춤 → 돌아오면 즉시 새로고침
+ * - 원격 켜짐('끝내기' 버튼 보임): 백그라운드에서도 연결 유지, 5분 지나면 알림
+ * - 원격 중에는 자동 새로고침 안 함 (원격 끊김 방지)
  */
 public class MainActivity extends Activity {
 
@@ -29,18 +36,42 @@ public class MainActivity extends Activity {
     private static final String STATUS_URL = "https://epicro.kr/#status";
     private static final String PREFS = "epicro";
     private static final String KEY_JOIN = "join_url";
-    private static final long AUTO_REFRESH_MS = 60_000L; // 자동 새로고침 주기 (1분)
+    private static final long AUTO_REFRESH_MS = 60_000L;      // 자동 새로고침 (1분)
+    private static final long REMOTE_POLL_MS = 3_000L;        // 원격 상태 확인 주기
+    private static final long BG_ALERT_MS = 5 * 60_000L;      // 원격 켜진 채 백그라운드 5분 → 알림
+    private static final int ALERT_NOTI_ID = 2;
+
+    /** 원격 화면이 열려 있으면 '끝내기' 버튼이 보임 */
+    private static final String JS_REMOTE =
+            "(function(){var b=document.querySelectorAll('button');" +
+            "for(var i=0;i<b.length;i++){var e=b[i];" +
+            "if((e.textContent||'').trim()==='끝내기'&&e.getClientRects().length>0)return true;}" +
+            "return false;})()";
 
     private WebView web;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean autoRefresh = true;
+    private boolean remoteOn = false;
+    private boolean inBackground = false;
+    private boolean webPaused = false;
     private Updater updater;
 
     private final Runnable refreshTask = new Runnable() {
         @Override public void run() {
-            if (autoRefresh && web != null) web.reload();
+            if (autoRefresh && !remoteOn && !inBackground && web != null) web.reload();
             handler.postDelayed(this, AUTO_REFRESH_MS);
         }
+    };
+
+    private final Runnable remotePoll = new Runnable() {
+        @Override public void run() {
+            checkRemote(null);
+            handler.postDelayed(this, REMOTE_POLL_MS);
+        }
+    };
+
+    private final Runnable bgAlert = () -> {
+        if (inBackground && remoteOn) showRemoteAlert();
     };
 
     @Override
@@ -48,6 +79,11 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setTitle("epicro 상태");
         updater = new Updater(this);
+        KeepAliveService.createChannels(this);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
 
         web = new WebView(this);
         setContentView(web);
@@ -56,6 +92,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false); // 원격 영상
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -67,7 +104,6 @@ public class MainActivity extends Activity {
                 Uri u = req.getUrl();
                 String h = u.getHost();
                 if (h != null && (h.equals(HOST) || h.endsWith("." + HOST))) return false;
-                // epicro 밖 링크(코드 검색 등)는 외부 브라우저로
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) {}
                 return true;
             }
@@ -75,7 +111,6 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
-                // 로그인 직후 홈으로 가면 상태 화면으로 이동
                 if (url != null && (url.equals("https://epicro.kr/") || url.equals("https://epicro.kr/#home"))
                         && hasJoinUrl()) {
                     view.loadUrl(STATUS_URL);
@@ -91,8 +126,23 @@ public class MainActivity extends Activity {
             askJoinUrl();
         }
 
+        handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         if (savedInstanceState == null) updater.check(false);
         handleIntent(getIntent());
+    }
+
+    /** 원격 상태 확인. 바뀌면 백그라운드 처리도 맞춰 바꿈 */
+    private void checkRemote(Runnable after) {
+        if (web == null || webPaused) { if (after != null) after.run(); return; }
+        web.evaluateJavascript(JS_REMOTE, v -> {
+            boolean on = "true".equals(v);
+            boolean changed = on != remoteOn;
+            remoteOn = on;
+            if (changed && inBackground) {
+                if (on) enterBackgroundRemote(); else enterBackgroundIdle();
+            }
+            if (after != null) after.run();
+        });
     }
 
     @Override
@@ -109,7 +159,6 @@ public class MainActivity extends Activity {
         return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_JOIN, null) != null;
     }
 
-    /** 키 링크(https://epicro.kr/join/...) 입력 → 저장 후 로그인 화면 열기 */
     private void askJoinUrl() {
         final EditText input = new EditText(this);
         input.setHint("https://epicro.kr/join/...");
@@ -176,18 +225,76 @@ public class MainActivity extends Activity {
         if (web.canGoBack()) web.goBack(); else super.onBackPressed();
     }
 
+    // ---- 포그라운드 / 백그라운드 ----
+
     @Override protected void onResume() {
         super.onResume();
-        web.onResume();
+        boolean wasPaused = webPaused;
+        inBackground = false;
+        handler.removeCallbacks(bgAlert);
+        cancelRemoteAlert();
+        KeepAliveService.stop(this);
+        if (webPaused) { web.onResume(); webPaused = false; }
+        // 원격 꺼진 상태로 쉬다 돌아오면 바로 새로고침
+        if (wasPaused && hasJoinUrl()) web.reload();
         handler.removeCallbacks(refreshTask);
         handler.postDelayed(refreshTask, AUTO_REFRESH_MS);
     }
 
     @Override protected void onPause() {
+        inBackground = true;
         handler.removeCallbacks(refreshTask);
-        web.onPause();
         CookieManager.getInstance().flush();
+        if (remoteOn || webPaused) {
+            if (remoteOn) enterBackgroundRemote(); else enterBackgroundIdle();
+        } else {
+            // 방금 원격을 열었을 수도 있으니 확인 후 결정
+            web.evaluateJavascript(JS_REMOTE, v -> {
+                remoteOn = "true".equals(v);
+                if (!inBackground) return;
+                if (remoteOn) enterBackgroundRemote(); else enterBackgroundIdle();
+            });
+        }
         super.onPause();
+    }
+
+    /** 원격 켜짐: 연결 유지 서비스 + 5분 뒤 알림 */
+    private void enterBackgroundRemote() {
+        if (webPaused) { web.onResume(); webPaused = false; }
+        KeepAliveService.start(this);
+        handler.removeCallbacks(bgAlert);
+        handler.postDelayed(bgAlert, BG_ALERT_MS);
+    }
+
+    /** 원격 꺼짐: 웹 화면 멈춤 (배터리 절약) */
+    private void enterBackgroundIdle() {
+        handler.removeCallbacks(bgAlert);
+        KeepAliveService.stop(this);
+        if (!webPaused) { web.onPause(); webPaused = true; }
+    }
+
+    private void showRemoteAlert() {
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, KeepAliveService.CH_ALERT) : new Notification.Builder(this);
+        Notification n = b.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("원격이 켜져 있습니다")
+                .setContentText("백그라운드에서 5분 넘게 원격 연결 중입니다. 눌러서 확인하세요.")
+                .setContentIntent(KeepAliveService.openApp(this))
+                .setAutoCancel(true)
+                .setPriority(Notification.PRIORITY_HIGH)
+                .setDefaults(Notification.DEFAULT_ALL)
+                .build();
+        getSystemService(NotificationManager.class).notify(ALERT_NOTI_ID, n);
+    }
+
+    private void cancelRemoteAlert() {
+        getSystemService(NotificationManager.class).cancel(ALERT_NOTI_ID);
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        KeepAliveService.stop(this);
+        super.onDestroy();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
