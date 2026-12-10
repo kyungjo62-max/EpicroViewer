@@ -26,7 +26,7 @@ public class AlertJobService extends JobService {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true) // 재부팅 후에도 유지
                 .build();
-        js.schedule(job);
+        try { js.schedule(job); } catch (Exception ignored) { } // 예약 실패해도 앱은 계속 동작
     }
 
     static void cancel(Context c) {
