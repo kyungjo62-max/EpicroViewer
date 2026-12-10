@@ -120,8 +120,11 @@
     '.ep-grid{display:grid;gap:4px}.ep-k{display:flex;align-items:center;justify-content:center;height:46px;border-radius:6px;background:#2a2b30;color:#f0eee9;font-size:19px}' +
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
-    '@media (orientation: landscape) and (max-height: 600px){.ep-cji{position:absolute;right:max(6px,env(safe-area-inset-right));bottom:0;width:min(46%,420px);z-index:2;background:none;pointer-events:none}' +
-    '.ep-cji>*{pointer-events:auto}.ep-k{height:36px;font-size:16px;background:rgba(42,43,48,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}.ep-k.f{background:rgba(31,32,36,.6)}.ep-pre{min-height:34px;background:rgba(28,29,33,.8)}}';
+    // 가로: 영상은 왼쪽 끝(높이 꽉), 자판은 오른쪽 남는 칸에 겹치지 않게
+    '.viewer{--ep-pw:clamp(300px,calc(100vw - 133.34vh),50vw)}' +
+    '@media (orientation: landscape) and (max-height: 600px){.viewer.ep-side .viewer-area{margin-right:var(--ep-pw)}' +
+    '.ep-cji{position:absolute;right:0;top:0;bottom:0;width:var(--ep-pw);z-index:1;justify-content:flex-end;padding:6px max(6px,env(safe-area-inset-right)) 6px 6px}' +
+    '.ep-k{height:40px;font-size:17px}.ep-pre{min-height:36px}}';
   try { var sh = new CSSStyleSheet(); sh.replaceSync(css); document.adoptedStyleSheets = document.adoptedStyleSheets.concat([sh]); }
   catch (e) { try { var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st); } catch (e2) { } }
 
@@ -249,6 +252,7 @@
       btn.addEventListener('click', function () {
         panel.hidden = !panel.hidden;
         btn.setAttribute('aria-pressed', String(!panel.hidden));
+        viewerEl.classList.toggle('ep-side', !panel.hidden);
         if (!panel.hidden) {
           var site = viewerEl.querySelector('.viewer-kbd');
           if (site && !site.hidden) { var kbBtn = bar.querySelector('.viewer-kb'); if (kbBtn) kbBtn.click(); }
@@ -265,6 +269,6 @@
     attach(el);
     var v = viewer(), btn = el.querySelector('.ep-btn');
     if (btn) btn.hidden = !(v && v.control);
-    if (panel && !panel.hidden && !(v && v.control)) { panel.hidden = true; if (btn) btn.setAttribute('aria-pressed', 'false'); relayout(); }
+    if (panel && !panel.hidden && !(v && v.control)) { panel.hidden = true; el.classList.remove('ep-side'); if (btn) btn.setAttribute('aria-pressed', 'false'); relayout(); }
   }, 500);
 })();
