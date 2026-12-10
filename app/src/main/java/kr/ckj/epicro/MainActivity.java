@@ -93,6 +93,8 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false); // 원격 영상
+        s.setAllowFileAccess(false);      // 폰 내부 파일 접근 차단
+        s.setAllowContentAccess(false);
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -281,6 +283,7 @@ public class MainActivity extends Activity {
                 .setContentText("백그라운드에서 5분 넘게 원격 연결 중입니다. 눌러서 확인하세요.")
                 .setContentIntent(KeepAliveService.openApp(this))
                 .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_SECRET)
                 .setPriority(Notification.PRIORITY_HIGH)
                 .setDefaults(Notification.DEFAULT_ALL)
                 .build();
