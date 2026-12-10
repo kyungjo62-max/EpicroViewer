@@ -124,7 +124,7 @@
 
   // ===== 원격 화면 자판 패널 =====
   var css =
-    '.ep-cji{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:4px 4px max(4px,env(safe-area-inset-bottom));background:#0b0b0d;user-select:none;-webkit-user-select:none;touch-action:none}' +
+    '.ep-cji{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:4px 4px max(4px,env(safe-area-inset-bottom));background:#0b0b0d;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}' +
     '.ep-cji[hidden],.ep-pre[hidden]{display:none}' +
     '.ep-pre{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 6px;border-radius:6px;background:#1c1d21;color:#f0eee9;font-size:17px}' +
     '.ep-pre span{flex:1;overflow:hidden;white-space:nowrap}.ep-pre span:empty::before{content:"입력하고 ↵ 를 누르면 PC 로 보냅니다";color:#77757a;font-size:13px}' +
@@ -174,9 +174,10 @@
     enqueue({ t: 'key', k: k, down: true }); enqueue({ t: 'key', k: k, down: false });
     if (withShift) enqueue({ t: 'key', k: 'Shift', down: false });
   }
-  function setHangul(on) {
-    var v = viewer(); if (!v) return;
-    if (!!v.hangul !== on) { enqueue({ t: 'key', k: 'HangulMode' }); v.hangul = on; try { v.kbdBuild && v.kbdBuild(); } catch (e) { } }
+  /** PC 한/영 키를 한 번 누름 (상태를 짐작하지 않고 누를 때마다 무조건) */
+  function pcHangulKey() {
+    var v = viewer(); if (!v || !v.control) return;
+    enqueue({ t: 'key', k: 'HangulMode' }); v.hangul = !v.hangul; try { v.kbdBuild && v.kbdBuild(); } catch (e) { }
   }
   /** 조작 가능하면 true, 아니면 알림 띄우고 false */
   function canSend() {
@@ -188,15 +189,14 @@
   /** PC 한/영만 바꿈 (앱이 아는 상태와 PC 가 어긋났을 때 바로잡기) */
   function togglePcHangul() {
     var v = viewer(); if (!v || !canSend()) return;
-    enqueue({ t: 'key', k: 'HangulMode' }); v.hangul = !v.hangul; try { v.kbdBuild && v.kbdBuild(); } catch (e) { }
-    toast('PC 한/영 전환 → ' + (v.hangul ? '한글' : '영문'));
+    pcHangulKey();
+    toast('PC 한/영만 한 번 눌렀습니다');
   }
   function sendText(text, withEnter) {
     var v = viewer();
     if (!v || !v.control) return;
     var keys = toKeys(text);
     for (var i = 0; i < keys.length; i++) {
-      if (keys[i].ko !== null) setHangul(keys[i].ko);
       tap(keys[i].k, keys[i].shift);
     }
     if (withEnter) tap('Enter', false);
@@ -242,7 +242,7 @@
     if (mode !== 'ko') {
       if (l === '한/영') { // 영문 → 천지인, PC 한/영도 전환
         mode = 'ko'; shift = false; build(); refresh();
-        var v0 = viewer(); if (v0 && v0.control) setHangul(true);
+        pcHangulKey();
         return;
       }
       if (l === '!#1' || l === 'BACK') { if (mode === 'sym') { mode = prevMode; } else { prevMode = mode; mode = 'sym'; } shift = false; build(); refresh(); return; }
@@ -254,7 +254,7 @@
       if (l === '␣') { tap(' ', false); return; }
       if (l.length === 1) {
         var ch = mode === 'en' && shift && /[a-z]/.test(l) ? l.toUpperCase() : l;
-        toKeys(ch).forEach(function (kk) { if (kk.ko === false) setHangul(false); tap(kk.k, kk.shift); });
+        toKeys(ch).forEach(function (kk) { tap(kk.k, kk.shift); });
         if (shift) { shift = false; build(); }
       }
       return;
@@ -265,7 +265,7 @@
     if (l === '한/영') {
       // 쓰던 한글을 먼저 보내고, 자판 전환과 함께 PC 한/영도 바로 전환
       flush(); mode = 'en'; shift = false; build(); refresh();
-      var v = viewer(); if (v && v.control) setHangul(false);
+      pcHangulKey();
       return;
     }
     if (l === '!#1') { flush(); prevMode = 'ko'; mode = 'sym'; build(); refresh(); return; }
@@ -307,7 +307,7 @@
       var b = e.target.closest('.ep-k'); if (!b) return;
       e.preventDefault(); b.classList.add('down');
       try { navigator.vibrate && navigator.vibrate(8); } catch (x) { }
-      var k = b.dataset.k, t = { b: b, k: k, timer: null, rep: null, done: false };
+      var k = b.dataset.k, t = { b: b, k: k, timer: null, rep: null, done: false, at: Date.now() };
       touches[e.pointerId] = t;
       if (k === '한/영') {
         t.timer = setTimeout(function () { t.done = true; togglePcHangul(); try { navigator.vibrate && navigator.vibrate(30); } catch (x) { } }, LONG);
@@ -321,7 +321,10 @@
       delete touches[e.pointerId];
       clearTimeout(t.timer); clearInterval(t.rep);
       t.b.classList.remove('down');
-      if (t.k === '한/영' && !t.done && !cancelled) press('한/영');
+      if (t.k === '한/영' && !t.done) {
+        if (Date.now() - t.at >= LONG - 150) togglePcHangul(); // 길게 누르다 취소돼도 길게 누름으로
+        else if (!cancelled) press('한/영');
+      }
     };
     grid.addEventListener('pointerup', function (e) { end(e, false); });
     grid.addEventListener('pointercancel', function (e) { end(e, true); });
