@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
                 webPaused = false;
                 remoteOn = false;
                 setupWebView();
+                web.resumeTimers(); // 정지 상태였을 수 있음 (전역 설정)
                 old.destroy();
                 if (hasJoinUrl()) web.loadUrl(STATUS_URL);
                 return true;
@@ -284,8 +285,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(bgAlert);
         cancelRemoteAlert();
         KeepAliveService.stop(this);
-        if (webPaused) { web.onResume(); webPaused = false; }
-        // 원격 꺼진 상태로 쉬다 돌아오면 바로 새로고침
+        wakeWeb();
+        handler.removeCallbacks(remotePoll);
+        handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         // 원격 꺼진 상태로 일정 시간 이상 쉬다 돌아오면 무조건 새로고침
         if ((wasPaused || (!remoteOn && away > STALE_MS)) && hasJoinUrl()) web.reload();
         // 원격 중 복귀: 백그라운드에서 멈춘 원격 영상 다시 재생 (연결은 그대로)
@@ -316,7 +318,8 @@ public class MainActivity extends Activity {
 
     /** 원격 켜짐: 연결 유지 서비스 + 5분 뒤 알림 */
     private void enterBackgroundRemote() {
-        if (webPaused) { web.onResume(); webPaused = false; }
+        wakeWeb();
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         KeepAliveService.start(this);
         handler.removeCallbacks(bgAlert);
         handler.postDelayed(bgAlert, BG_ALERT_MS);
@@ -326,7 +329,22 @@ public class MainActivity extends Activity {
     private void enterBackgroundIdle() {
         handler.removeCallbacks(bgAlert);
         KeepAliveService.stop(this);
-        if (!webPaused) { web.onPause(); webPaused = true; }
+        handler.removeCallbacks(remotePoll);
+        if (!webPaused) {
+            web.onPause();
+            web.pauseTimers();   // 사이트 스크립트(1초 갱신 등)까지 정지
+            webPaused = true;
+        }
+        // 안 보이는 동안 웹 엔진 우선순위 양보 → 폰이 자유롭게 재워 배터리 절약
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
+    }
+
+    private void wakeWeb() {
+        if (webPaused) {
+            web.resumeTimers();
+            web.onResume();
+            webPaused = false;
+        }
     }
 
     private void showRemoteAlert() {
