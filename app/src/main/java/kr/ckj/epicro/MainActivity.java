@@ -48,6 +48,9 @@ public class MainActivity extends Activity {
             "if((e.textContent||'').trim()==='끝내기'&&e.getClientRects().length>0)return true;}" +
             "return false;})()";
 
+    private static final String JS_RESUME_VIDEO =
+            "document.querySelectorAll('video').forEach(function(v){if(v.paused&&v.srcObject){v.play().catch(function(){});}})";
+
     private WebView web;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean autoRefresh = true;
@@ -261,6 +264,10 @@ public class MainActivity extends Activity {
         // 원격 꺼진 상태로 쉬다 돌아오면 바로 새로고침
         // 원격 꺼진 상태로 일정 시간 이상 쉬다 돌아오면 무조건 새로고침
         if ((wasPaused || (!remoteOn && away > STALE_MS)) && hasJoinUrl()) web.reload();
+        // 원격 중 복귀: 백그라운드에서 멈춘 원격 영상 다시 재생 (연결은 그대로)
+        if (remoteOn) {
+            handler.postDelayed(() -> { if (web != null) web.evaluateJavascript(JS_RESUME_VIDEO, null); }, 300);
+        }
         handler.removeCallbacks(refreshTask);
         handler.postDelayed(refreshTask, AUTO_REFRESH_MS);
     }
