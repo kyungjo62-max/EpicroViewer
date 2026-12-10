@@ -70,6 +70,21 @@ public class MainActivity extends Activity {
 
     private int kbdLayout() { return getSharedPreferences(PREFS, MODE_PRIVATE).getInt("kbd_layout", 0); }
 
+    /** 천지인 자판 스크립트 (assets/cji.js) */
+    private String cjiScript;
+    private void applyCji() {
+        if (web == null) return;
+        if (cjiScript == null) {
+            try (java.io.InputStream in = getAssets().open("cji.js")) {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                cjiScript = b.toString("UTF-8");
+            } catch (Exception e) { cjiScript = ""; }
+        }
+        if (!cjiScript.isEmpty()) web.evaluateJavascript(cjiScript, null);
+    }
+
     private void applyKbdLayout() {
         if (web == null) return;
         web.evaluateJavascript("window.__epKbdMode=" + kbdLayout() + ";" + JS_KBD_LOOP, null);
@@ -197,6 +212,7 @@ public class MainActivity extends Activity {
                 CookieManager.getInstance().flush();
                 view.evaluateJavascript(JS_APP_CSS, null);
                 applyKbdLayout();
+                applyCji();
                 // 백그라운드 알림 확인용 로그인 정보 (이 폰 앱 내부에만 저장)
                 String ck = CookieManager.getInstance().getCookie("https://epicro.kr");
                 if (ck != null) getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putString("cookie", ck).apply();
@@ -318,7 +334,7 @@ public class MainActivity extends Activity {
 
     /** 앱 켜짐·원격 중: 화면에 떠 있는 실시간 데이터로 비교 (통신 없음) */
     private void checkAlertsFromPage() {
-        if (web != null && !webPaused) { web.evaluateJavascript(JS_APP_CSS, null); applyKbdLayout(); }
+        if (web != null && !webPaused) { web.evaluateJavascript(JS_APP_CSS, null); applyKbdLayout(); applyCji(); }
         if (web == null || webPaused || !AlertChecker.enabled(this)) return;
         final boolean seen = !inBackground; // 앱을 보고 있을 때 온 알림은 '본 것'으로
         web.evaluateJavascript(JS_DEVICES, v -> {
