@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
                 fullCallback = callback;
                 ((android.widget.FrameLayout) getWindow().getDecorView()).addView(view,
                         new android.widget.FrameLayout.LayoutParams(-1, -1));
-                setImmersive(true);
+                setFullScreenBars(true);
             }
 
             @Override
@@ -247,13 +247,13 @@ public class MainActivity extends Activity {
         if (fullView == null) return;
         ((android.widget.FrameLayout) getWindow().getDecorView()).removeView(fullView);
         fullView = null;
-        setImmersive(false);
+        setFullScreenBars(false);
         if (fullCallback != null) { try { fullCallback.onCustomViewHidden(); } catch (Exception ignored) { } }
         fullCallback = null;
     }
 
     /** 상태 표시줄·내비게이션 바·상단 바 숨김 (아래에서 쓸어올리면 잠깐 보임) */
-    private void setImmersive(boolean on) {
+    private void setFullScreenBars(boolean on) {
         android.view.View d = getWindow().getDecorView();
         if (Build.VERSION.SDK_INT >= 30) {
             android.view.WindowInsetsController c = getWindow().getInsetsController();
