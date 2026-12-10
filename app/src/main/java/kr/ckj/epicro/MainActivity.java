@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean autoRefresh = true;
+    private Updater updater;
 
     private final Runnable refreshTask = new Runnable() {
         @Override public void run() {
@@ -46,6 +47,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setTitle("epicro 상태");
+        updater = new Updater(this);
 
         web = new WebView(this);
         setContentView(web);
@@ -88,6 +90,19 @@ public class MainActivity extends Activity {
         } else {
             askJoinUrl();
         }
+
+        if (savedInstanceState == null) updater.check(false);
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleIntent(intent);
+    }
+
+    private void handleIntent(Intent i) {
+        if (i != null && Updater.ACTION_INSTALL_STATUS.equals(i.getAction())) updater.onInstallStatus(i);
     }
 
     private boolean hasJoinUrl() {
@@ -129,6 +144,7 @@ public class MainActivity extends Activity {
         menu.add(0, 3, 2, "자동 새로고침 끄기");
         menu.add(0, 4, 3, "다시 로그인 (키 링크)");
         menu.add(0, 5, 4, "로그아웃 (쿠키 삭제)");
+        menu.add(0, 6, 5, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
         return true;
     }
 
@@ -150,6 +166,7 @@ public class MainActivity extends Activity {
                 web.clearCache(true);
                 askJoinUrl();
                 return true;
+            case 6: updater.check(true); return true;
         }
         return super.onOptionsItemSelected(item);
     }

@@ -2,7 +2,11 @@ name: Build APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -19,8 +23,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+
+      # 고정 서명키 (Settings > Secrets > Actions 에 KEYSTORE_B64, KEYSTORE_PASS 등록 시 사용)
+      - name: Restore keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/epicro.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/epicro.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_B64 없음 - 디버그 키로 서명 (앱 내 업데이트 설치 불가)"
+          fi
+
       - run: gradle :app:assembleRelease
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+
+      - run: cp app/build/outputs/apk/release/*.apk epicro.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: epicro-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: epicro.apk
+
+      # 앱이 확인하는 업데이트 = 최신 릴리스 (태그 v{빌드번호})
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          gh release create "v${GITHUB_RUN_NUMBER}" epicro.apk \
+            --title "v${GITHUB_RUN_NUMBER}" \
+            --notes "$NOTES" --latest
