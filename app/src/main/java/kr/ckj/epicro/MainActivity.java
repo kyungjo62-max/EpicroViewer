@@ -240,6 +240,9 @@ public class MainActivity extends Activity {
             }
             w.setAttributes(lp);
         } catch (Exception ignored) { }
+        // 5. 원격 중: 폰을 돌리는 대로 가로·세로 (자동 회전이 꺼져 있어도), 끝나면 원래대로
+        setRequestedOrientation(on ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         if (!on && fullView != null) exitFullView();
     }
 
