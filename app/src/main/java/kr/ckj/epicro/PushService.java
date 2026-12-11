@@ -37,6 +37,25 @@ public class PushService extends Service {
     private int fails;
     private ConnectivityManager.NetworkCallback netCb;
 
+    // ── 위젯 자동 갱신: 화면을 켜거나 잠금을 풀 때 + 화면 켜져 있는 동안 5분마다 ──
+    private static final long WIDGET_EVERY = 5 * 60_000L;
+    private final android.content.BroadcastReceiver screenRx = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) { main.removeCallbacks(widgetTick); return; }
+            WidgetProvider.refresh(c);
+            main.removeCallbacks(widgetTick);
+            main.postDelayed(widgetTick, WIDGET_EVERY);
+        }
+    };
+    private final Runnable widgetTick = new Runnable() {
+        @Override public void run() {
+            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+            if (pm != null && !pm.isInteractive()) return; // 화면 꺼지면 쉼 (배터리)
+            WidgetProvider.refresh(PushService.this);
+            main.postDelayed(this, WIDGET_EVERY);
+        }
+    };
+
     static void start(Context c) {
         Intent i = new Intent(c, PushService.class);
         try {
@@ -62,6 +81,12 @@ public class PushService extends Service {
             try { cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
         }
         reconnect(0);
+        android.content.IntentFilter f = new android.content.IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        try { registerReceiver(screenRx, f); } catch (Exception ignored) { }
+        main.postDelayed(widgetTick, WIDGET_EVERY);
     }
 
     @Override
@@ -71,6 +96,7 @@ public class PushService extends Service {
     public void onDestroy() {
         stopping = true;
         main.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(screenRx); } catch (Exception ignored) { }
         PushClient p = pc;
         if (p != null) new Thread(p::close).start();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
@@ -78,9 +104,11 @@ public class PushService extends Service {
         super.onDestroy();
     }
 
+    private final Runnable doConnect = () -> new Thread(this::connect).start();
+
     private void reconnect(long delay) {
-        main.removeCallbacksAndMessages(null);
-        main.postDelayed(() -> new Thread(this::connect).start(), delay);
+        main.removeCallbacks(doConnect);
+        main.postDelayed(doConnect, delay);
     }
 
     private void retryLater() {
