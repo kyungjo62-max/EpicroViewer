@@ -89,7 +89,7 @@ public class KeepAliveService extends Service {
         String text = !known ? "백그라운드에서 연결 유지 중"
                 : (pane >= 0 ? "창 " + (pane + 1) + " · " : "") + (!war3 ? "War3 없음" : boss ? "보스 소환 중" : "보스 꺼짐"); // 벨트 상태는 버튼 글자로만
         b.setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("epicro 원격 조작 중")
+                .setContentTitle("원격 조작 중")
                 .setContentText(text)
                 .setContentIntent(openApp(this))
                 .setOngoing(true)
