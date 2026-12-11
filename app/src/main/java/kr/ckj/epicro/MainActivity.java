@@ -210,6 +210,22 @@ public class MainActivity extends Activity {
 
         // 사이트의 '전체 화면' 버튼 지원 (원격 영상)
         web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            /** 원격 화면의 [방향] 버튼 (cji.js 가 "__ep:orient:모드" 를 기록함) */
+            @Override
+            public boolean onConsoleMessage(android.webkit.ConsoleMessage cm) {
+                String msg = cm != null ? cm.message() : null;
+                if (msg != null && msg.startsWith("__ep:orient:")) {
+                    String m = msg.substring(12);
+                    if ("auto".equals(m) || "port".equals(m) || "land".equals(m)) {
+                        orientMode = m;
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("orient", m).apply();
+                        if (remoteOn) applyOrientation(true);
+                    }
+                    return true;
+                }
+                return super.onConsoleMessage(cm);
+            }
+
             @Override
             public void onShowCustomView(android.view.View view, CustomViewCallback callback) {
                 if (fullView != null) { callback.onCustomViewHidden(); return; }
@@ -298,6 +314,18 @@ public class MainActivity extends Activity {
     }
 
     /** 원격 중에만: 와이파이 저지연 · 화면 꺼짐 방지 · 최고 주사율 */
+    /** 원격 화면 방향: 자동(기울기 따라) / 세로 고정 / 가로 고정. 원격이 아니면 폰 설정대로 */
+    private String orientMode = null;
+
+    private void applyOrientation(boolean remote) {
+        if (orientMode == null) orientMode = getSharedPreferences(PREFS, MODE_PRIVATE).getString("orient", "auto");
+        int o = !remote ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                : "port".equals(orientMode) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : "land".equals(orientMode) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE // 가로 두 방향만
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR;
+        if (getRequestedOrientation() != o) setRequestedOrientation(o);
+    }
+
     private void applyRemoteTuning(boolean on) {
         if (on == tuned) return;
         tuned = on;
@@ -338,8 +366,7 @@ public class MainActivity extends Activity {
             w.setAttributes(lp);
         } catch (Exception ignored) { }
         // 5. 원격 중: 폰을 돌리는 대로 가로·세로 (자동 회전이 꺼져 있어도), 끝나면 원래대로
-        setRequestedOrientation(on ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        applyOrientation(on);
         // 흰 띠 방지: 원격 중 내비게이션 바를 검은색으로
         if (Build.VERSION.SDK_INT >= 21) {
             if (on) { origNavColor = w.getNavigationBarColor(); w.setNavigationBarColor(android.graphics.Color.BLACK); }

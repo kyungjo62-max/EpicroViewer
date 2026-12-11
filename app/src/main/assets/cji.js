@@ -131,6 +131,7 @@
     '.ep-grid{display:grid;gap:4px}.ep-k{display:flex;align-items:center;justify-content:center;height:46px;border-radius:6px;background:#2a2b30;color:#f0eee9;font-size:19px}' +
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
+    '.viewer-bar button.ep-rot{white-space:nowrap}' +
     // 가로: 영상은 왼쪽 끝(높이 꽉), 자판은 오른쪽 남는 칸에 겹치지 않게
     '.viewer{--ep-pw:clamp(300px,calc(100vw - 133.34vh),50vw)}' +
     '@media (orientation: landscape) and (max-height: 600px){.viewer.ep-side .viewer-area{margin-right:var(--ep-pw)}' +
@@ -350,6 +351,30 @@
     }, true);
   }
 
+  // ── 화면 방향 버튼: ↻ 자동 → ▯ 세로 → ▭ 가로 (앱이 폰 화면 방향을 고정). 고른 값은 기억 ──
+  var ORIENT = ['auto', 'port', 'land'], ORIENT_TEXT = { auto: '↻ 자동', port: '▯ 세로', land: '▭ 가로' };
+  function orientMode() { try { var m = localStorage.getItem('epOrient'); return ORIENT.indexOf(m) >= 0 ? m : 'auto'; } catch (e) { return 'auto'; } }
+  function tellApp(m) { try { console.log('__ep:orient:' + m); } catch (e) { } } // 앱이 이 기록을 보고 방향을 바꿈
+  function ensureOrientButton(viewerEl) {
+    var bar = viewerEl.querySelector('.viewer-bar');
+    if (!bar || bar.querySelector('.ep-rot')) return;
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'ep-rot';
+    var m = orientMode();
+    btn.textContent = ORIENT_TEXT[m];
+    var macro = bar.querySelector('.viewer-macro'), more = bar.querySelector('.viewer-more');
+    // [매크로] 바로 뒤 (없으면 [⋯] 앞)
+    if (macro && macro.nextSibling) bar.insertBefore(btn, macro.nextSibling);
+    else if (more) bar.insertBefore(btn, more); else bar.appendChild(btn);
+    btn.addEventListener('click', function () {
+      var next = ORIENT[(ORIENT.indexOf(orientMode()) + 1) % ORIENT.length];
+      try { localStorage.setItem('epOrient', next); } catch (e) { }
+      btn.textContent = ORIENT_TEXT[next];
+      tellApp(next);
+    });
+    tellApp(m); // 원격을 열 때 기억해 둔 방향 적용
+  }
+
   /** 상단 줄에 [천지인] 버튼이 없으면 붙임 (사이트가 줄을 다시 그려도 다시 붙음) */
   function ensureButton(viewerEl) {
     var bar = viewerEl.querySelector('.viewer-bar');
@@ -436,7 +461,7 @@
   setInterval(function () {
     var el = document.querySelector('.viewer');
     if (!el) return;
-    ensurePanel(el); ensureButton(el); watchSiteKb(el);
+    ensurePanel(el); ensureButton(el); ensureOrientButton(el); watchSiteKb(el);
     // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
     var site = el.querySelector('.viewer-kbd');
     if (site && !site.hidden && panel && !panel.hidden) closePanel(el);
