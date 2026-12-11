@@ -258,8 +258,11 @@ public class WidgetProvider extends AppWidgetProvider {
             }
             v.setTextViewText(id(c, P + "_state"), x.state);
             v.setTextColor(id(c, P + "_state"), x.stateColor);
-            v.setTextViewText(id(c, P + "_belt"), x.belt ? "벨트 켬" : "벨트 끔");
-            v.setTextColor(id(c, P + "_belt"), x.belt ? GREEN : GRAY);
+            // 벨트 켬/끔: 보스 소환 중엔 필요 없어서 숨김
+            int beltId = id(c, P + "_belt");
+            v.setViewVisibility(beltId, x.boss ? View.GONE : View.VISIBLE);
+            v.setTextViewText(beltId, x.belt ? "벨트 켬" : "벨트 끔");
+            v.setTextColor(beltId, x.belt ? GREEN : GRAY);
             // 첫 줄: 보스 → 목재/시, 사냥 → 축복석, 그 밖엔 숨김
             int aRow = id(c, P + "_aRow");
             if (x.boss) {
