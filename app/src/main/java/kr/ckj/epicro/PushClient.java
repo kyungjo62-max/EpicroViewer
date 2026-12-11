@@ -41,7 +41,7 @@ final class PushClient {
 
     private final Context ctx;
     private final SharedPreferences prefs;
-    private final OkHttpClient http;
+    private final OkHttpClient http, wsHttp;
     private WebSocket ws;
     private Listener listener;
     private String vapid;
@@ -49,9 +49,16 @@ final class PushClient {
     PushClient(Context c) {
         ctx = c.getApplicationContext();
         prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        // 사이트 요청: 망이 끊겨도 무한정 기다리지 않게 시간 제한
         http = new OkHttpClient.Builder()
-                .pingInterval(4, TimeUnit.MINUTES) // 연결 유지 (모바일 망이 끊지 않게)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .build();
+        // 푸시 서버 연결: 계속 붙어 있어야 하니 읽기 제한 없음, 4분마다 살아 있는지 확인
+        wsHttp = http.newBuilder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
+                .pingInterval(4, TimeUnit.MINUTES)
                 .build();
     }
 
@@ -118,7 +125,7 @@ final class PushClient {
         if (!vapidKey.equals(prefs.getString("vapid", ""))) // 사이트 키가 바뀌면 새 주소
             prefs.edit().remove("chid").remove("endpoint").putString("vapid", vapidKey).apply();
         vapid = vapidKey;
-        ws = http.newWebSocket(new Request.Builder().url(AUTOPUSH).build(), new WebSocketListener() {
+        ws = wsHttp.newWebSocket(new Request.Builder().url(AUTOPUSH).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket s, Response r) {
                 try {
                     JSONObject hello = new JSONObject().put("messageType", "hello").put("use_webpush", true);
@@ -146,9 +153,31 @@ final class PushClient {
 
     void close() { WebSocket w = ws; ws = null; if (w != null) w.close(1000, null); }
 
+    /**
+     * 받는 주소 버리기: 푸시 서버에 이 주소를 지우라고 알리고(연결돼 있으면) 저장된 주소도 지움.
+     * 버린 주소로 사이트가 보내면 푸시 서버가 거절 → 사이트도 그 등록을 지움 (계정 바뀜·알림 끔)
+     */
+    void forgetEndpoint() {
+        String chid = prefs.getString("chid", null);
+        WebSocket w = ws;
+        if (w != null && chid != null) {
+            try { w.send(new JSONObject().put("messageType", "unregister").put("channelID", chid).toString()); } catch (Exception ignored) { }
+        }
+        prefs.edit().remove("chid").remove("endpoint").apply();
+    }
+
+    /** 사이트 /api/push 의 구독 목록 key (주소 SHA-256 앞 16글자) */
+    static String subKey(String endpoint) throws Exception {
+        byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(endpoint.getBytes("UTF-8"));
+        StringBuilder sb = new StringBuilder();
+        for (byte b : h) sb.append(String.format("%02x", b & 0xff));
+        return sb.substring(0, 16);
+    }
+
     private void fail(String e) { if (listener != null) listener.onError(e); }
 
     private void handle(WebSocket s, String text) {
+        if (s != ws) return; // 이미 버린 연결에서 온 것
         try {
             JSONObject m = new JSONObject(text);
             String type = m.optString("messageType");
@@ -173,12 +202,14 @@ final class PushClient {
                 String data = m.optString("data", "");
                 String plain = "";
                 if (!data.isEmpty()) {
-                    KeyPair kp = keys();
-                    plain = new String(WebPushCrypto.decrypt(WebPushCrypto.unb64u(data), kp.getPrivate(), kp.getPublic(),
-                            WebPushCrypto.unb64u(prefs.getString("auth", ""))), "UTF-8");
+                    try {
+                        KeyPair kp = keys();
+                        plain = new String(WebPushCrypto.decrypt(WebPushCrypto.unb64u(data), kp.getPrivate(), kp.getPublic(),
+                                WebPushCrypto.unb64u(prefs.getString("auth", ""))), "UTF-8");
+                    } catch (Exception e) { return; } // 알림 하나를 못 풀었다고 연결까지 다시 맺지 않음
                 }
                 if (listener != null) listener.onMessage(plain);
             }
-        } catch (Exception e) { fail("받은 알림 처리 실패: " + e); }
+        } catch (Exception ignored) { } // 이상한 메시지 하나는 무시
     }
 }

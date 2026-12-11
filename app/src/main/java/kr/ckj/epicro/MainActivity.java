@@ -40,7 +40,6 @@ public class MainActivity extends Activity {
     private static final long BG_ALERT_MS = 5 * 60_000L;      // 원격 켜진 채 백그라운드 5분 → 알림
     private static final int ALERT_NOTI_ID = 2;
 
-    /** 원격 화면이 열려 있으면 '끝내기' 버튼이 보임 */
     /**
      * 원격 화면(.viewer)이 열려 있으면 원격 켜짐. 사이트는 원격을 끝낼 때 이 화면을 지움.
      * ('끝내기' 버튼은 전체 화면에서 숨겨지므로 버튼으로 판단하지 않음)
@@ -53,7 +52,6 @@ public class MainActivity extends Activity {
             "return false;})()";
 
     private static final long PAGE_ALERT_MS = 10_000L;   // 앱 스타일·자판 다시 붙이는 주기
-    /** 사이트가 실시간(SSE)으로 받아 둔 상태를 읽음. 받은 시각은 폰 시계 기준(liveAt)으로 바꿔 넘김 */
 
     /** 가로 화면: 전체 자판도 게임 배치처럼 영상 위에 반투명하게 겹침 (사이트 화면에 스타일 덧씌움) */
     private static final String JS_APP_CSS = "(function(){if(window.__epicroCss)return window.__epicroCss;var css=\"@media (orientation: landscape) and (max-height: 600px) {.viewer-kbd:not(.game){position:absolute;left:0;right:0;bottom:0;z-index:2;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right));background:none!important;pointer-events:none;}.viewer-kbd:not(.game) .kbd-row button{pointer-events:auto;background:rgba(32,33,38,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}.viewer-kbd:not(.game) .kbd-row button.down{background:rgba(90,94,120,.8)!important;}.viewer-kbd:not(.game) .kbd-row button[aria-pressed=\\\"true\\\"]{background:rgba(74,79,154,.85)!important;}}\";try{var sh=new CSSStyleSheet();sh.replaceSync(css);document.adoptedStyleSheets=document.adoptedStyleSheets.concat([sh]);return window.__epicroCss='adopted';}catch(e){}try{var ss=document.styleSheets;for(var i=0;i<ss.length;i++){try{ss[i].insertRule(css,ss[i].cssRules.length);return window.__epicroCss='insert';}catch(e){}}}catch(e){}try{var st=document.createElement('style');st.textContent=css;(document.head||document.documentElement).appendChild(st);return window.__epicroCss='style';}catch(e){}return 'fail';})()";
@@ -93,6 +91,17 @@ public class MainActivity extends Activity {
     private boolean inBackground = false;
     /** 화면에 떠 있는지 (이때 온 푸시 알림은 '본 것'으로) */
     static volatile boolean visible = false;
+    /** 이 앱이 만든 intent 표시 (위젯 원격 시작·업데이트 설치 결과). 다른 앱이 흉내 내지 못하게 */
+    static final String EXTRA_TOKEN = "ep_token";
+
+    static String token(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, MODE_PRIVATE);
+        String t = p.getString("intent_token", null);
+        if (t == null) { t = java.util.UUID.randomUUID().toString(); p.edit().putString("intent_token", t).apply(); }
+        return t;
+    }
+
+    private boolean fromUs(Intent i) { return token(this).equals(i.getStringExtra(EXTRA_TOKEN)); }
     /** 알림 버튼(원격 매크로)이 지금 화면에 명령을 보낼 수 있게 */
     private static java.lang.ref.WeakReference<MainActivity> current = new java.lang.ref.WeakReference<>(null);
     private String lastMacroState = null;
@@ -150,7 +159,7 @@ public class MainActivity extends Activity {
         // 예전 15분 확인 작업이 남아 있으면 지움 (v34 에서 뺌, 사이트 웹 푸시로 즉시 받음)
         try { ((android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE)).cancel(100); } catch (Exception ignored) { }
         // 알림 받기는 화면이 다 뜬 뒤에 시작 (앱 켜질 때 느려지지 않게)
-        handler.postDelayed(() -> { if (AlertChecker.enabled(this)) { PushService.start(this); offerHideWait(); } }, 4000);
+        handler.postDelayed(() -> { if (AlertChecker.enabled(this)) { PushService.verify(this); offerHideWait(); } }, 4000);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -230,6 +239,7 @@ public class MainActivity extends Activity {
                 web.resumeTimers(); // 정지 상태였을 수 있음 (전역 설정)
                 old.destroy();
                 if (hasJoinUrl()) web.loadUrl(STATUS_URL);
+                if (inBackground) handler.post(() -> { if (inBackground && !remoteOn) enterBackgroundIdle(); }); // 안 보는 동안은 멈춤
                 return true;
             }
 
@@ -364,8 +374,7 @@ public class MainActivity extends Activity {
     private void checkAlertsOnResume() {
         if (!AlertChecker.enabled(this)) return;
         final AlertChecker ac = new AlertChecker(this);
-        new Thread(() -> {
-            handler.post(() -> {
+        handler.post(() -> {
                 if (isFinishing() || inBackground || alertDialogShown) return;
                 java.util.List<String> lines = ac.logLines(true, true);
                 if (lines.isEmpty()) return;
@@ -377,17 +386,15 @@ public class MainActivity extends Activity {
                         .setNeutralButton("전체 기록", (d, w) -> showAlertLog())
                         .setOnDismissListener(d -> alertDialogShown = false)
                         .show();
-            });
-        }).start();
+        });
     }
 
     private void showAlertLog() {
         AlertChecker ac = new AlertChecker(this);
         java.util.List<String> lines = ac.logLines(false, true);
-        String head = "";
         new AlertDialog.Builder(this)
                 .setTitle("알림 기록")
-                .setMessage(head + (lines.isEmpty() ? "아직 알림이 없습니다." : android.text.TextUtils.join("\n\n", lines)))
+                .setMessage((lines.isEmpty() ? "아직 알림이 없습니다." : android.text.TextUtils.join("\n\n", lines)))
                 .setPositiveButton("닫기", null)
                 .setNegativeButton("기록 지우기", (d, w) -> ac.clearLog())
                 .show();
@@ -430,10 +437,10 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         if (i == null) return;
-        if (Updater.ACTION_INSTALL_STATUS.equals(i.getAction())) updater.onInstallStatus(i);
+        if (Updater.ACTION_INSTALL_STATUS.equals(i.getAction()) && fromUs(i)) updater.onInstallStatus(i);
         // 알림을 눌러 들어옴 → 그 알림의 사이트 화면으로 (원격 중이면 원격은 그대로 둠)
         String url = i.getStringExtra(AlertChecker.EXTRA_URL);
-        if (url != null && web != null && !remoteOn && hasJoinUrl()) web.loadUrl("https://epicro.kr" + url);
+        if (url != null && web != null && !remoteOn && hasJoinUrl() && safePath(url)) web.loadUrl("https://epicro.kr" + url);
         i.removeExtra(AlertChecker.EXTRA_URL);
         // 시험용: 위젯 모양 미리보기 (에뮬레이터 테스트에서 화면 확인)
         if (i.getBooleanExtra("widget_preview", false)) {
@@ -443,8 +450,15 @@ public class MainActivity extends Activity {
         }
         // 위젯 [원격 시작]
         String key = i.getStringExtra(WidgetProvider.EXTRA_REMOTE);
-        if (key != null && web != null && hasJoinUrl()) startRemoteFromWidget(key);
+        if (key != null && web != null && hasJoinUrl() && fromUs(i)) startRemoteFromWidget(key);
         i.removeExtra(WidgetProvider.EXTRA_REMOTE);
+    }
+
+    /** 알림이 준 이동 주소가 epicro.kr 안의 경로인지 ("/#status" 등). 다른 사이트로 새지 않게 */
+    private static boolean safePath(String path) {
+        if (!path.startsWith("/") || path.startsWith("//") || path.contains("\\") || path.contains("@")) return false;
+        Uri u = Uri.parse("https://epicro.kr" + path);
+        return "epicro.kr".equals(u.getHost());
     }
 
     private boolean hasJoinUrl() {
@@ -507,9 +521,16 @@ public class MainActivity extends Activity {
             case 2: web.loadUrl(STATUS_URL); return true;
             case 4: askJoinUrl(); return true;
             case 5:
-                CookieManager.getInstance().removeAllCookies(v -> CookieManager.getInstance().flush());
-                web.clearCache(true);
-                askJoinUrl();
+                Toast.makeText(this, "로그아웃 중…", Toast.LENGTH_SHORT).show();
+                new Thread(() -> {
+                    unsubscribeSiteNow(); // 예전 계정 알림이 계속 오지 않게 (로그인 정보가 있을 때 해야 함)
+                    handler.post(() -> {
+                        CookieManager.getInstance().removeAllCookies(v -> CookieManager.getInstance().flush());
+                        web.clearCache(true);
+                        if (AlertChecker.enabled(this)) PushService.rotate(this); // 다시 로그인하면 새 계정으로 등록
+                        askJoinUrl();
+                    });
+                }).start();
                 return true;
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;
@@ -529,8 +550,8 @@ public class MainActivity extends Activity {
             case 9: {
                 boolean on = !AlertChecker.enabled(this);
                 getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", on).apply();
-                if (on) PushService.start(this);
-                else { PushService.stop(this); unsubscribePush(); }
+                if (on) PushService.verify(this);
+                else PushService.disable(this); // 사이트 등록 해제 + 받는 주소 버림 + 종료
                 Toast.makeText(this, on ? "사이트 알림을 바로 받습니다" : "백그라운드 알림을 껐습니다", Toast.LENGTH_SHORT).show();
                 invalidateOptionsMenu();
                 return true;
@@ -633,7 +654,6 @@ public class MainActivity extends Activity {
             box.addView(w, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     (int) (200 * getResources().getDisplayMetrics().density)));
             new AlertDialog.Builder(this).setTitle("위젯 미리보기").setView(box).setPositiveButton("닫기", null).show();
-            handler.postDelayed(() -> KeepAliveService.updateState(this, 0, true, false, true), 2000); // 원격 알림 버튼 모양 확인용 (onResume 뒤에)
         } catch (Exception e) {
             Toast.makeText(this, "미리보기 실패: " + e, Toast.LENGTH_LONG).show();
             android.util.Log.e("epicro", "widget preview", e);
@@ -675,17 +695,15 @@ public class MainActivity extends Activity {
         handler.post(attempt);
     }
 
-    /** 알림 끄면 사이트 목록에서도 이 앱을 뺌 */
-    private void unsubscribePush() {
-        new Thread(() -> {
-            try {
-                android.content.SharedPreferences sp = getSharedPreferences("webpush", MODE_PRIVATE);
-                String ep = sp.getString("subscribed", null);
-                if (ep == null) return;
-                new PushClient(this).post("/api/push/unsubscribe", new org.json.JSONObject().put("endpoint", ep));
-                sp.edit().remove("subscribed").apply();
-            } catch (Exception ignored) { }
-        }).start();
+    /** 사이트 알림 등록 해제 (작업 스레드에서). 성공해야 표시를 지움 */
+    private void unsubscribeSiteNow() {
+        try {
+            SharedPreferences sp = getSharedPreferences("webpush", MODE_PRIVATE);
+            String ep = sp.getString("subscribed", null);
+            if (ep == null) return;
+            String[] r = new PushClient(this).post("/api/push/unsubscribe", new org.json.JSONObject().put("endpoint", ep));
+            if (r[0].startsWith("2")) sp.edit().remove("subscribed").apply();
+        } catch (Exception ignored) { }
     }
 
     @Override
@@ -702,7 +720,7 @@ public class MainActivity extends Activity {
         long away = bgSince == 0 ? 0 : SystemClock.elapsedRealtime() - bgSince;
         bgSince = 0;
         inBackground = false; visible = true;
-        if (AlertChecker.enabled(this) && wasPaused) handler.postDelayed(() -> PushService.start(this), 3000); // 꺼져 있었으면 다시
+        if (wasPaused) handler.postDelayed(() -> { if (AlertChecker.enabled(this) && !inBackground) PushService.verify(this); }, 3000); // 꺼져 있었으면 다시 + 등록 확인
         handler.removeCallbacks(bgAlert);
         cancelRemoteAlert();
         KeepAliveService.stop(this);
@@ -809,6 +827,17 @@ public class MainActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         applyRemoteTuning(false);
         KeepAliveService.stop(this);
+        if (current.get() == this) current = new java.lang.ref.WeakReference<>(null);
+        // 알림 받기 서비스 때문에 앱이 살아 있어도, 닫은 화면의 원격 영상·연결이 뒤에서 계속 돌지 않게 웹 화면을 없앰
+        if (web != null) {
+            try {
+                web.loadUrl("about:blank");
+                web.stopLoading();
+                ((android.view.ViewGroup) web.getParent()).removeView(web);
+            } catch (Exception ignored) { }
+            web.destroy();
+            web = null;
+        }
         super.onDestroy();
     }
 

@@ -115,6 +115,4 @@ final class WebPushCrypto {
         if (end >= 0 && (plain[end] == 2 || plain[end] == 1)) return Arrays.copyOf(plain, end); // 구분 바이트
         return plain;
     }
-
-    static byte[] concat(byte[]... parts) { return cat(parts); }
 }

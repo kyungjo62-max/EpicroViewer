@@ -30,6 +30,9 @@ public class KeepAliveService extends Service {
     private int pane = -1;
     private boolean boss, belt, war3 = true, known;
 
+    /** 실행 중인지 (꺼진 뒤 늦게 온 상태 알림으로 다시 살아나지 않게) */
+    private static volatile boolean running;
+
     private PowerManager.WakeLock wake;
     private WifiManager.WifiLock wifi;
 
@@ -66,6 +69,7 @@ public class KeepAliveService extends Service {
 
     /** MainActivity 가 원격 매크로 상태를 알려 줌 (바뀐 경우만 부름) */
     static void updateState(Context c, int pane, boolean boss, boolean belt, boolean war3) {
+        if (!running) return;
         Intent i = new Intent(c, KeepAliveService.class).setAction(ACT_STATE)
                 .putExtra("pane", pane).putExtra("boss", boss).putExtra("belt", belt).putExtra("war3", war3);
         try { c.startService(i); } catch (Exception ignored) { }
@@ -112,12 +116,19 @@ public class KeepAliveService extends Service {
         } else if (ACT_BOSS.equals(act) || ACT_BELT.equals(act) || ACT_END.equals(act)) {
             MainActivity.remoteCommand(ACT_BOSS.equals(act) ? "boss" : ACT_BELT.equals(act) ? "belt" : "end");
         }
+        if (ACT_STATE.equals(act) && !running) { stopSelf(); return START_NOT_STICKY; } // 이미 끝난 원격
         Notification n = build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(NOTI_ID, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTI_ID, n);
+            }
+        } catch (Exception e) { // 안드로이드가 백그라운드 시작을 막음 → 튕기지 않고 끝냄
+            stopSelf();
+            return START_NOT_STICKY;
         }
+        if (!ACT_STATE.equals(act)) running = true;
 
         if (wake == null) {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -138,6 +149,7 @@ public class KeepAliveService extends Service {
 
     @Override
     public void onDestroy() {
+        running = false;
         if (wake != null && wake.isHeld()) wake.release();
         if (wifi != null && wifi.isHeld()) wifi.release();
         wake = null;

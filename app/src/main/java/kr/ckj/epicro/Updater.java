@@ -86,6 +86,7 @@ public class Updater {
                 PackageInstaller.SessionParams params =
                         new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
                 int id = pi.createSession(params);
+                boolean committed = false;
                 try (PackageInstaller.Session s = pi.openSession(id)) {
                     HttpURLConnection c = open(url);
                     try (InputStream in = c.getInputStream();
@@ -96,11 +97,15 @@ public class Updater {
                         s.fsync(out);
                     } finally { c.disconnect(); }
 
-                    Intent cb = new Intent(act, MainActivity.class).setAction(ACTION_INSTALL_STATUS);
+                    Intent cb = new Intent(act, MainActivity.class).setAction(ACTION_INSTALL_STATUS)
+                            .putExtra(MainActivity.EXTRA_TOKEN, MainActivity.token(act));
                     int flags = PendingIntent.FLAG_UPDATE_CURRENT;
                     if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
                     PendingIntent p = PendingIntent.getActivity(act, 0, cb, flags);
                     s.commit(p.getIntentSender());
+                    committed = true;
+                } finally {
+                    if (!committed) try { pi.abandonSession(id); } catch (Exception ignored) { } // 받다 실패한 임시 파일 정리
                 }
             } catch (Exception e) {
                 toast("업데이트 실패: " + e.getMessage());

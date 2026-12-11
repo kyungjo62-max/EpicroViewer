@@ -106,7 +106,7 @@ public class WidgetProvider extends AppWidgetProvider {
     private static PendingIntent openApp(Context c, String remoteKey, int req) {
         Intent i = new Intent(c, MainActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-        if (remoteKey != null) i.putExtra(EXTRA_REMOTE, remoteKey);
+        if (remoteKey != null) i.putExtra(EXTRA_REMOTE, remoteKey).putExtra(MainActivity.EXTRA_TOKEN, MainActivity.token(c));
         return PendingIntent.getActivity(c, 500 + req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -169,8 +169,8 @@ public class WidgetProvider extends AppWidgetProvider {
             v.setViewVisibility(box, View.VISIBLE);
             Pane x = panes.get(i);
             int[] id = i == 0
-                    ? new int[]{R.id.p0_name, 0, R.id.p0_state, R.id.p0_wood, R.id.p0_bless, R.id.p0_bless_c, R.id.p0_mok, R.id.p0_mok_c, R.id.p0_yong, R.id.p0_yong_c, R.id.p0_btn}
-                    : new int[]{R.id.p1_name, 0, R.id.p1_state, R.id.p1_wood, R.id.p1_bless, R.id.p1_bless_c, R.id.p1_mok, R.id.p1_mok_c, R.id.p1_yong, R.id.p1_yong_c, R.id.p1_btn};
+                    ? new int[]{R.id.p0_name, -1, R.id.p0_state, R.id.p0_wood, R.id.p0_bless, R.id.p0_bless_c, R.id.p0_mok, R.id.p0_mok_c, R.id.p0_yong, R.id.p0_yong_c, R.id.p0_btn}
+                    : new int[]{R.id.p1_name, -1, R.id.p1_state, R.id.p1_wood, R.id.p1_bless, R.id.p1_bless_c, R.id.p1_mok, R.id.p1_mok_c, R.id.p1_yong, R.id.p1_yong_c, R.id.p1_btn};
             // "비숍초이씨 창 1" (창 번호는 작고 흐리게)
             android.text.SpannableStringBuilder nm = new android.text.SpannableStringBuilder(x.name);
             if (!x.sub.isEmpty()) {
