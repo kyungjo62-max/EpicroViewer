@@ -130,14 +130,24 @@ public class Updater {
         }
     }
 
+    /** 업데이트는 GitHub 에서만 받음 (https, github.com / *.githubusercontent.com). 넘겨주기(리다이렉트) 뒤 주소도 확인 */
+    static boolean trusted(URL u) {
+        if (u == null || !"https".equals(u.getProtocol())) return false;
+        String h = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+        return h.equals("github.com") || h.equals("api.github.com") || h.endsWith(".githubusercontent.com");
+    }
+
     private HttpURLConnection open(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        URL u = new URL(url);
+        if (!trusted(u)) throw new Exception("허용되지 않은 주소");
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
         c.setInstanceFollowRedirects(true);
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream");
         c.setRequestProperty("User-Agent", "EpicroViewer");
         int code = c.getResponseCode();
+        if (!trusted(c.getURL())) { c.disconnect(); throw new Exception("허용되지 않은 주소"); }
         if (code / 100 != 2) throw new Exception("HTTP " + code);
         return c;
     }
