@@ -33,6 +33,7 @@ jobs:
           disable-animations: true
           script: |
             adb install -r app/build/outputs/apk/release/*.apk
+            adb shell pm grant kr.ckj.epicro android.permission.POST_NOTIFICATIONS || true
             adb logcat -c
             adb shell am start -n kr.ckj.epicro/.MainActivity
             sleep 25
@@ -42,7 +43,8 @@ jobs:
             adb shell am start -n kr.ckj.epicro/.MainActivity --ez widget_preview true
             sleep 6
             adb exec-out screencap -p > widget.png || true
-            echo "===== KEEPALIVE NOTI ====="; adb shell dumpsys notification --noredact | grep -A3 -E "keepalive_v2" | grep -E "actions|title|text" | head -10 || true
+            echo "===== PNG BEGIN ====="; base64 -w0 widget.png; echo; echo "===== PNG END ====="
+            echo "===== KEEPALIVE NOTI ====="; adb shell dumpsys notification --noredact | grep -A40 -E "pkg=kr.ckj.epicro.*keepalive_v2|keepalive_v2.*pkg=kr" | grep -E "actions=|android.title|android.text|\[[0-9]\] \"" | head -12 || true
             echo "===== PREVIEW LOG ====="; adb logcat -d | grep -E "widget preview|epicro.*Exception" | head -20 || true
             echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicro | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true
       - uses: actions/upload-artifact@v4

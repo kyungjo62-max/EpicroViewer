@@ -626,7 +626,7 @@ public class MainActivity extends Activity {
             box.addView(w, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                     (int) (200 * getResources().getDisplayMetrics().density)));
             new AlertDialog.Builder(this).setTitle("위젯 미리보기").setView(box).setPositiveButton("닫기", null).show();
-            KeepAliveService.updateState(this, 0, true, false, true); // 원격 알림 버튼 모양 확인용
+            handler.postDelayed(() -> KeepAliveService.updateState(this, 0, true, false, true), 2000); // 원격 알림 버튼 모양 확인용 (onResume 뒤에)
         } catch (Exception e) {
             Toast.makeText(this, "미리보기 실패: " + e, Toast.LENGTH_LONG).show();
             android.util.Log.e("epicro", "widget preview", e);
