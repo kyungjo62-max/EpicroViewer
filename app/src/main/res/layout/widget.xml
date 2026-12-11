@@ -1,30 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="@drawable/widget_bg" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="10dp">
+    android:orientation="vertical" android:background="@drawable/widget_bg"
+    android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="10dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="epicro" android:textColor="#F0EEE9" android:textSize="15sp" android:textStyle="bold" />
+            android:text="epicro" android:textColor="#F0EEE9" android:textSize="14sp" android:textStyle="bold" />
         <TextView android:id="@+id/head" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="불러오는 중" android:textColor="#9A98A0" android:textSize="12sp" />
-        <TextView android:id="@+id/refresh" android:layout_width="32dp" android:layout_height="26dp" android:gravity="center"
-            android:text="⟳" android:textColor="#C9C7C3" android:textSize="16sp" />
+            android:text="불러오는 중" android:textColor="#9A98A0" android:textSize="11sp" />
+        <TextView android:id="@+id/refresh" android:layout_width="32dp" android:layout_height="24dp" android:gravity="center"
+            android:text="⟳" android:textColor="#C9C7C3" android:textSize="15sp" />
     </LinearLayout>
     <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:gravity="center" android:textColor="#9A98A0" android:textSize="13sp" android:visibility="gone" />
     <LinearLayout android:id="@+id/panes" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="4dp" android:orientation="horizontal">
     <LinearLayout android:id="@+id/p0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:background="@drawable/widget_pane" android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="6dp" android:paddingBottom="7dp"
+        android:orientation="vertical" android:background="@drawable/widget_pane"
+        android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="6dp" android:paddingBottom="7dp"
         >
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="bottom">
-            <TextView android:id="@+id/p0_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="-" android:textColor="#F0EEE9" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
-            <TextView android:id="@+id/p0_sub" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="4dp" android:textColor="#9A98A0" android:textSize="11sp" android:maxLines="1" />
-        </LinearLayout>
+        <TextView android:id="@+id/p0_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="-" android:textColor="#F0EEE9" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/p0_state" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="1dp" android:layout_marginBottom="1dp" android:textSize="12sp" android:textColor="#7EE2A8" />
+            android:textSize="12sp" android:textColor="#7EE2A8" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="목재 "
                 android:textColor="#C9C7C3" android:textSize="12sp" />
@@ -60,16 +58,13 @@
             android:background="@drawable/widget_btn" />
     </LinearLayout>
     <LinearLayout android:id="@+id/p1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:background="@drawable/widget_pane" android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="6dp" android:paddingBottom="7dp"
+        android:orientation="vertical" android:background="@drawable/widget_pane"
+        android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="6dp" android:paddingBottom="7dp"
         android:layout_marginStart="8dp">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="bottom">
-            <TextView android:id="@+id/p1_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="-" android:textColor="#F0EEE9" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
-            <TextView android:id="@+id/p1_sub" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="4dp" android:textColor="#9A98A0" android:textSize="11sp" android:maxLines="1" />
-        </LinearLayout>
+        <TextView android:id="@+id/p1_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="-" android:textColor="#F0EEE9" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/p1_state" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="1dp" android:layout_marginBottom="1dp" android:textSize="12sp" android:textColor="#7EE2A8" />
+            android:textSize="12sp" android:textColor="#7EE2A8" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="목재 "
                 android:textColor="#C9C7C3" android:textSize="12sp" />

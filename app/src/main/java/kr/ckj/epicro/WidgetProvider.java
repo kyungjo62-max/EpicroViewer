@@ -144,10 +144,18 @@ public class WidgetProvider extends AppWidgetProvider {
             v.setViewVisibility(box, View.VISIBLE);
             Pane x = panes.get(i);
             int[] id = i == 0
-                    ? new int[]{R.id.p0_name, R.id.p0_sub, R.id.p0_state, R.id.p0_wood, R.id.p0_bless, R.id.p0_bless_c, R.id.p0_mok, R.id.p0_mok_c, R.id.p0_yong, R.id.p0_yong_c, R.id.p0_btn}
-                    : new int[]{R.id.p1_name, R.id.p1_sub, R.id.p1_state, R.id.p1_wood, R.id.p1_bless, R.id.p1_bless_c, R.id.p1_mok, R.id.p1_mok_c, R.id.p1_yong, R.id.p1_yong_c, R.id.p1_btn};
-            v.setTextViewText(id[0], x.name);
-            v.setTextViewText(id[1], x.sub);
+                    ? new int[]{R.id.p0_name, 0, R.id.p0_state, R.id.p0_wood, R.id.p0_bless, R.id.p0_bless_c, R.id.p0_mok, R.id.p0_mok_c, R.id.p0_yong, R.id.p0_yong_c, R.id.p0_btn}
+                    : new int[]{R.id.p1_name, 0, R.id.p1_state, R.id.p1_wood, R.id.p1_bless, R.id.p1_bless_c, R.id.p1_mok, R.id.p1_mok_c, R.id.p1_yong, R.id.p1_yong_c, R.id.p1_btn};
+            // "비숍초이씨 창 1" (창 번호는 작고 흐리게)
+            android.text.SpannableStringBuilder nm = new android.text.SpannableStringBuilder(x.name);
+            if (!x.sub.isEmpty()) {
+                int st = nm.length();
+                nm.append("  ").append(x.sub);
+                nm.setSpan(new android.text.style.ForegroundColorSpan(GRAY), st, nm.length(), 0);
+                nm.setSpan(new android.text.style.RelativeSizeSpan(0.8f), st, nm.length(), 0);
+                nm.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), st, nm.length(), 0);
+            }
+            v.setTextViewText(id[0], nm);
             v.setTextViewText(id[2], x.state);
             v.setTextColor(id[2], x.stateColor);
             int wood = x.p.optInt("woodPerHour");
