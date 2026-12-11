@@ -433,7 +433,11 @@ public class MainActivity extends Activity {
         if (url != null && web != null && !remoteOn && hasJoinUrl()) web.loadUrl("https://epicro.kr" + url);
         i.removeExtra(AlertChecker.EXTRA_URL);
         // 시험용: 위젯 모양 미리보기 (에뮬레이터 테스트에서 화면 확인)
-        if (i.getBooleanExtra("widget_preview", false)) { i.removeExtra("widget_preview"); showWidgetPreview(); }
+        if (i.getBooleanExtra("widget_preview", false)) {
+            i.removeExtra("widget_preview");
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("hide_wait_asked", true).apply(); // 미리보기를 가리지 않게
+            showWidgetPreview();
+        }
         // 위젯 [원격 시작]
         String key = i.getStringExtra(WidgetProvider.EXTRA_REMOTE);
         if (key != null && web != null && hasJoinUrl()) startRemoteFromWidget(key);
