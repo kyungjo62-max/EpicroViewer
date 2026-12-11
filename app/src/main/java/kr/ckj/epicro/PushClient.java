@@ -95,24 +95,23 @@ final class PushClient {
     // ── 받는 쪽 키 (한 번 만들어 저장) ──
 
     private KeyPair keys() throws Exception {
-        String priv = prefs.getString("priv", null), pub = prefs.getString("pub", null);
-        if (priv != null && pub != null) {
+        String priv = SecureStore.get(prefs, "priv"), pub = prefs.getString("pub", null);
+        if (priv != null && pub != null && SecureStore.get(prefs, "auth") != null) {
             KeyPair ref = WebPushCrypto.newKeys(); // 곡선 정보만 빌림
             PublicKey p = WebPushCrypto.fromRaw(WebPushCrypto.unb64u(pub), ((ECPublicKey) ref.getPublic()).getParams());
             PrivateKey k = WebPushCrypto.privateFrom(WebPushCrypto.unb64u(priv));
             return new KeyPair(p, k);
         }
+        // 새 키 (처음이거나, 보안 저장소 키가 사라져 예전 키를 못 풀 때) → 사이트에 새 키로 다시 등록해야 함
         KeyPair kp = WebPushCrypto.newKeys();
-        prefs.edit()
-                .putString("priv", WebPushCrypto.b64u(kp.getPrivate().getEncoded()))
-                .putString("pub", WebPushCrypto.b64u(WebPushCrypto.raw(kp.getPublic())))
-                .putString("auth", WebPushCrypto.b64u(WebPushCrypto.newAuth()))
-                .apply();
+        prefs.edit().putString("pub", WebPushCrypto.b64u(WebPushCrypto.raw(kp.getPublic()))).remove("subscribed").apply();
+        SecureStore.put(prefs, "priv", WebPushCrypto.b64u(kp.getPrivate().getEncoded()));
+        SecureStore.put(prefs, "auth", WebPushCrypto.b64u(WebPushCrypto.newAuth()));
         return kp;
     }
 
     String p256dh() throws Exception { return WebPushCrypto.b64u(WebPushCrypto.raw(keys().getPublic())); }
-    String auth() throws Exception { keys(); return prefs.getString("auth", ""); }
+    String auth() throws Exception { keys(); String a = SecureStore.get(prefs, "auth"); return a == null ? "" : a; }
     String endpoint() { return prefs.getString("endpoint", null); }
     /** 저장된 사이트 서버 키 (없으면 null) */
     String vapid() { return prefs.getString("vapid", null); }
@@ -205,7 +204,7 @@ final class PushClient {
                     try {
                         KeyPair kp = keys();
                         plain = new String(WebPushCrypto.decrypt(WebPushCrypto.unb64u(data), kp.getPrivate(), kp.getPublic(),
-                                WebPushCrypto.unb64u(prefs.getString("auth", ""))), "UTF-8");
+                                WebPushCrypto.unb64u(auth())), "UTF-8");
                     } catch (Exception e) { return; } // 알림 하나를 못 풀었다고 연결까지 다시 맺지 않음
                 }
                 if (listener != null) listener.onMessage(plain);

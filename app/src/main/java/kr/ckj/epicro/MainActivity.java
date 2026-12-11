@@ -198,6 +198,9 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false); // 원격 영상
         s.setAllowFileAccess(false);      // 폰 내부 파일 접근 차단
         s.setAllowContentAccess(false);
+        s.setGeolocationEnabled(false);   // 위치 정보 안 씀
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW); // https 화면에 http 내용 섞지 않음
+        if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(true); // 구글 위험 사이트 차단
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -242,6 +245,19 @@ public class MainActivity extends Activity {
                 if (hasJoinUrl()) web.loadUrl(STATUS_URL);
                 if (inBackground) handler.post(() -> { if (inBackground && !remoteOn) enterBackgroundIdle(); }); // 안 보는 동안은 멈춤
                 return true;
+            }
+
+            /** 어떤 경로로든(리다이렉트 등) epicro 밖 주소가 앱 안에서 열리면 멈추고 브라우저로 넘김 */
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                Uri u = url != null ? Uri.parse(url) : null;
+                String h = u != null ? u.getHost() : null;
+                boolean ours = "about:blank".equals(url) || (h != null && "https".equals(u.getScheme()) && (h.equals(HOST) || h.endsWith("." + HOST)));
+                if (ours) return;
+                view.stopLoading();
+                if (u != null && ("https".equals(u.getScheme()) || "http".equals(u.getScheme())))
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                if (hasJoinUrl()) view.loadUrl(STATUS_URL);
             }
 
             @Override
@@ -463,7 +479,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean hasJoinUrl() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_JOIN, null) != null;
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_JOIN, null) != null; // 있는지만 (풀 필요 없음)
     }
 
     private void askJoinUrl() {
@@ -471,7 +487,7 @@ public class MainActivity extends Activity {
         input.setHint("https://epicro.kr/join/...");
         input.setSingleLine(true);
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        String saved = p.getString(KEY_JOIN, null);
+        String saved = SecureStore.get(p, KEY_JOIN); // 키 링크는 암호화해 저장
         if (saved != null) input.setText(saved);
 
         new AlertDialog.Builder(this)
@@ -486,7 +502,7 @@ public class MainActivity extends Activity {
                         askJoinUrl();
                         return;
                     }
-                    p.edit().putString(KEY_JOIN, url).apply();
+                    SecureStore.put(p, KEY_JOIN, url);
                     web.loadUrl(url);
                 })
                 .setNegativeButton("닫기", (d, w) -> { if (!hasJoinUrl()) finish(); })
