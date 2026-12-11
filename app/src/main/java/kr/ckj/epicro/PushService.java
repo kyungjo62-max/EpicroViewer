@@ -132,13 +132,15 @@ public class PushService extends Service {
 
     /** 받은 알림 {"title","body","url"} 띄우기 + 알림 기록 */
     private void show(String text) {
-        String title = "epicro", body = text;
+        String title = "epicro", body = text, url = null;
         try {
             JSONObject j = new JSONObject(text);
             title = j.optString("title", title);
             body = j.optString("body", text);
+            url = j.optString("url", null);
         } catch (Exception ignored) { }
-        new AlertChecker(this).deliverPush(title, body, MainActivity.visible);
+        new AlertChecker(this).deliverPush(title, body, url, MainActivity.visible);
+        WidgetProvider.refresh(this); // 상태가 바뀌었을 테니 위젯도 새로
     }
 
     // ── 고정 알림 ("알림 대기 중") ──

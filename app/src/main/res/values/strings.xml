@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">epicro 상태</string>
+    <string name="widget_desc">창별 매크로·축복석·목둔·용의 성지, 원격 시작</string>
 </resources>

@@ -52,14 +52,8 @@ public class MainActivity extends Activity {
             "if((e.textContent||'').trim()==='끝내기'&&e.getClientRects().length>0)return true;}" +
             "return false;})()";
 
-    private static final long PAGE_ALERT_MS = 10_000L;   // 앱 켜짐: 화면 데이터로 실시간 확인 주기
+    private static final long PAGE_ALERT_MS = 10_000L;   // 앱 스타일·자판 다시 붙이는 주기
     /** 사이트가 실시간(SSE)으로 받아 둔 상태를 읽음. 받은 시각은 폰 시계 기준(liveAt)으로 바꿔 넘김 */
-    private static final String JS_DEVICES =
-            "(function(){try{if(typeof devices==='undefined'||!devices.size)return null;" +
-            "return JSON.stringify(Array.from(devices.values()).map(function(e){return {" +
-            "id:e.device&&e.device.id,name:e.device&&e.device.name," +
-            "live:e.live&&e.liveAt?Object.assign({},e.live,{receivedAt:new Date(e.liveAt).toISOString()}):null};}));" +
-            "}catch(x){return null;}})()";
 
     /** 가로 화면: 전체 자판도 게임 배치처럼 영상 위에 반투명하게 겹침 (사이트 화면에 스타일 덧씌움) */
     private static final String JS_APP_CSS = "(function(){if(window.__epicroCss)return window.__epicroCss;var css=\"@media (orientation: landscape) and (max-height: 600px) {.viewer-kbd:not(.game){position:absolute;left:0;right:0;bottom:0;z-index:2;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right));background:none!important;pointer-events:none;}.viewer-kbd:not(.game) .kbd-row button{pointer-events:auto;background:rgba(32,33,38,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}.viewer-kbd:not(.game) .kbd-row button.down{background:rgba(90,94,120,.8)!important;}.viewer-kbd:not(.game) .kbd-row button[aria-pressed=\\\"true\\\"]{background:rgba(74,79,154,.85)!important;}}\";try{var sh=new CSSStyleSheet();sh.replaceSync(css);document.adoptedStyleSheets=document.adoptedStyleSheets.concat([sh]);return window.__epicroCss='adopted';}catch(e){}try{var ss=document.styleSheets;for(var i=0;i<ss.length;i++){try{ss[i].insertRule(css,ss[i].cssRules.length);return window.__epicroCss='insert';}catch(e){}}}catch(e){}try{var st=document.createElement('style');st.textContent=css;(document.head||document.documentElement).appendChild(st);return window.__epicroCss='style';}catch(e){}return 'fail';})()";
@@ -99,6 +93,29 @@ public class MainActivity extends Activity {
     private boolean inBackground = false;
     /** 화면에 떠 있는지 (이때 온 푸시 알림은 '본 것'으로) */
     static volatile boolean visible = false;
+    /** 알림 버튼(원격 매크로)이 지금 화면에 명령을 보낼 수 있게 */
+    private static java.lang.ref.WeakReference<MainActivity> current = new java.lang.ref.WeakReference<>(null);
+    private String lastMacroState = null;
+
+    /** 원격 매크로 상태 읽기: {"k":"기기:창","b":보스,"l":벨트,"w":War3} */
+    private static final String JS_MACRO = "(function(){var v=typeof remoteViewer!=='undefined'?remoteViewer:null;"
+            + "if(!v||!v.control)return null;var m=v.macro||{};"
+            + "return JSON.stringify({k:v.key||'',b:!!m.boss,l:!!m.belt,w:m.war3!==false});})()";
+
+    /** 알림 버튼 → 원격 화면에 명령 (보스·벨트 시작/중지, 원격 끝내기) */
+    static void remoteCommand(String cmd) {
+        MainActivity a = current.get();
+        if (a == null || a.web == null) return;
+        a.handler.post(() -> {
+            if (a.web == null) return;
+            String js = "end".equals(cmd)
+                    ? "(function(){var b=document.querySelector('.viewer .viewer-close');if(b)b.click();})()"
+                    : "(function(){var v=typeof remoteViewer!=='undefined'?remoteViewer:null;if(!v||!v.control)return;"
+                    + "var m=v.macro||{};viewerSend(v,{t:'epicro',cmd:'" + cmd + "',on:!m." + cmd + "});})()";
+            a.web.evaluateJavascript(js, null);
+            a.handler.postDelayed(() -> a.checkRemote(null), 1500); // 바뀐 상태를 알림에 빨리 반영
+        });
+    }
     private boolean webPaused = false;
     private long bgSince = 0L;
     private static final long STALE_MS = 10_000L; // 이 이상 백그라운드였으면 복귀 시 새로고침
@@ -113,7 +130,7 @@ public class MainActivity extends Activity {
 
     private final Runnable pageAlertTask = new Runnable() {
         @Override public void run() {
-            checkAlertsFromPage();
+            reapplyPageScripts();
             handler.postDelayed(this, PAGE_ALERT_MS);
         }
     };
@@ -127,9 +144,11 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setTitle("epicro 상태");
         updater = new Updater(this);
+        current = new java.lang.ref.WeakReference<>(this);
         KeepAliveService.createChannels(this);
         AlertChecker.createChannel(this);
-        AlertJobService.cancel(this); // 15분 확인은 그만 씀 (사이트 웹 푸시로 즉시 받음)
+        // 예전 15분 확인 작업이 남아 있으면 지움 (v34 에서 뺌, 사이트 웹 푸시로 즉시 받음)
+        try { ((android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE)).cancel(100); } catch (Exception ignored) { }
         // 알림 받기는 화면이 다 뜬 뒤에 시작 (앱 켜질 때 느려지지 않게)
         handler.postDelayed(() -> { if (AlertChecker.enabled(this)) { PushService.start(this); offerHideWait(); } }, 4000);
         if (Build.VERSION.SDK_INT >= 33
@@ -217,9 +236,6 @@ public class MainActivity extends Activity {
                 view.evaluateJavascript(JS_APP_CSS, null);
                 applyKbdLayout();
                 applyCji();
-                // 백그라운드 알림 확인용 로그인 정보 (이 폰 앱 내부에만 저장)
-                String ck = CookieManager.getInstance().getCookie("https://epicro.kr");
-                if (ck != null) getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putString("cookie", ck).apply();
                 if (url != null && (url.equals("https://epicro.kr/") || url.equals("https://epicro.kr/#home"))
                         && hasJoinUrl()) {
                     view.loadUrl(STATUS_URL);
@@ -336,24 +352,15 @@ public class MainActivity extends Activity {
         if (getActionBar() != null) { if (on) getActionBar().hide(); else getActionBar().show(); }
     }
 
-    /** 앱 켜짐·원격 중: 화면에 떠 있는 실시간 데이터로 비교 (통신 없음) */
-    private void checkAlertsFromPage() {
+    /** 사이트가 화면을 다시 그려도 앱 스타일·자판이 붙어 있게 (10초마다) */
+    private void reapplyPageScripts() {
         if (web != null && !webPaused) { web.evaluateJavascript(JS_APP_CSS, null); applyKbdLayout(); applyCji(); }
-        if (true) return; // 알림은 사이트 웹 푸시로 받음 (PushService). 화면 비교 알림은 겹쳐서 끔
-        final boolean seen = !inBackground; // 앱을 보고 있을 때 온 알림은 '본 것'으로
-        web.evaluateJavascript(JS_DEVICES, v -> {
-            if (v == null || "null".equals(v)) return;
-            String json;
-            try { json = (String) new org.json.JSONTokener(v).nextValue(); } catch (Exception e) { return; }
-            new Thread(() -> new AlertChecker(this).runWithPage(json, seen)).start();
-        });
     }
 
     /** 앱을 켤 때: 5분 넘게 확인 안 했으면 바로 확인 → 그동안 온(못 본) 알림 띄우기 */
     private void checkAlertsOnResume() {
         if (!AlertChecker.enabled(this)) return;
         final AlertChecker ac = new AlertChecker(this);
-        long last = getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).getLong("last_check", 0);
         new Thread(() -> {
             handler.post(() -> {
                 if (isFinishing() || inBackground || alertDialogShown) return;
@@ -374,8 +381,7 @@ public class MainActivity extends Activity {
     private void showAlertLog() {
         AlertChecker ac = new AlertChecker(this);
         java.util.List<String> lines = ac.logLines(false, true);
-        long last = getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).getLong("last_check", 0);
-        String head = last > 0 ? "마지막 확인: " + new java.text.SimpleDateFormat("M/d HH:mm", java.util.Locale.KOREA).format(new java.util.Date(last)) + "\n\n" : "";
+        String head = "";
         new AlertDialog.Builder(this)
                 .setTitle("알림 기록")
                 .setMessage(head + (lines.isEmpty() ? "아직 알림이 없습니다." : android.text.TextUtils.join("\n\n", lines)))
@@ -408,6 +414,7 @@ public class MainActivity extends Activity {
             if (changed && inBackground) {
                 if (on) enterBackgroundRemote(); else enterBackgroundIdle();
             }
+            if (on && inBackground) updateMacroNotification();
             if (after != null) after.run();
         });
     }
@@ -419,7 +426,18 @@ public class MainActivity extends Activity {
     }
 
     private void handleIntent(Intent i) {
-        if (i != null && Updater.ACTION_INSTALL_STATUS.equals(i.getAction())) updater.onInstallStatus(i);
+        if (i == null) return;
+        if (Updater.ACTION_INSTALL_STATUS.equals(i.getAction())) updater.onInstallStatus(i);
+        // 알림을 눌러 들어옴 → 그 알림의 사이트 화면으로 (원격 중이면 원격은 그대로 둠)
+        String url = i.getStringExtra(AlertChecker.EXTRA_URL);
+        if (url != null && web != null && !remoteOn && hasJoinUrl()) web.loadUrl("https://epicro.kr" + url);
+        i.removeExtra(AlertChecker.EXTRA_URL);
+        // 시험용: 위젯 모양 미리보기 (에뮬레이터 테스트에서 화면 확인)
+        if (i.getBooleanExtra("widget_preview", false)) { i.removeExtra("widget_preview"); showWidgetPreview(); }
+        // 위젯 [원격 시작]
+        String key = i.getStringExtra(WidgetProvider.EXTRA_REMOTE);
+        if (key != null && web != null && hasJoinUrl()) startRemoteFromWidget(key);
+        i.removeExtra(WidgetProvider.EXTRA_REMOTE);
     }
 
     private boolean hasJoinUrl() {
@@ -465,6 +483,7 @@ public class MainActivity extends Activity {
         menu.add(0, 10, 3, "가로 자판 배치");
         menu.add(0, 9, 7, "백그라운드 알림 끄기");
         menu.add(0, 12, 8, "고정 알림 숨기기");
+        menu.add(0, 13, 7, "받을 알림 종류");
         return true;
     }
 
@@ -488,6 +507,7 @@ public class MainActivity extends Activity {
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;
             case 12: openWaitChannelSettings(); return true;
+            case 13: chooseAlertKinds(); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
@@ -543,6 +563,97 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, "설정을 열지 못했습니다. 알림을 길게 눌러 꺼 주세요", Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** 받을 알림 종류 (사이트 [내 정보 > 웹 알림] 과 같은 설정, 텔레그램에도 같이 적용) */
+    private void chooseAlertKinds() {
+        Toast.makeText(this, "불러오는 중…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                PushClient pc = new PushClient(this);
+                String[] r = pc.get("/api/push");
+                if (!"200".equals(r[0])) throw new Exception("로그인을 확인해 주세요 (" + r[0] + ")");
+                org.json.JSONObject j = new org.json.JSONObject(r[1]);
+                org.json.JSONArray kinds = j.getJSONArray("kinds");
+                java.util.Set<String> on = new java.util.HashSet<>();
+                org.json.JSONArray al = j.getJSONArray("alerts");
+                for (int i = 0; i < al.length(); i++) on.add(al.getString(i));
+                String[] keys = new String[kinds.length()], labels = new String[kinds.length()];
+                boolean[] checked = new boolean[kinds.length()];
+                for (int i = 0; i < kinds.length(); i++) {
+                    keys[i] = kinds.getJSONObject(i).getString("key");
+                    labels[i] = kinds.getJSONObject(i).getString("label");
+                    checked[i] = on.contains(keys[i]);
+                }
+                handler.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("받을 알림 종류")
+                        .setMultiChoiceItems(labels, checked, (d, w, c) -> checked[w] = c)
+                        .setPositiveButton("저장", (d, w) -> new Thread(() -> {
+                            try {
+                                org.json.JSONArray pick = new org.json.JSONArray();
+                                for (int i = 0; i < keys.length; i++) if (checked[i]) pick.put(keys[i]);
+                                String[] s2 = pc.put("/api/push/alerts", new org.json.JSONObject().put("alerts", pick));
+                                handler.post(() -> Toast.makeText(this, s2[0].startsWith("2") ? "저장했습니다" : "저장 실패 (" + s2[0] + ")", Toast.LENGTH_SHORT).show());
+                            } catch (Exception e) {
+                                handler.post(() -> Toast.makeText(this, "저장 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                            }
+                        }).start())
+                        .setNegativeButton("닫기", null)
+                        .show());
+            } catch (Exception e) {
+                handler.post(() -> Toast.makeText(this, "불러오지 못했습니다: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    /** 시험용 위젯 미리보기: 예시 데이터로 실제 위젯 화면을 그려 보여 줌 + 원격 알림 버튼 모양 확인 */
+    private void showWidgetPreview() {
+        try {
+            String at = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US) {{
+                setTimeZone(java.util.TimeZone.getTimeZone("UTC")); }}.format(new java.util.Date());
+            String json = "[{\"id\":\"dev1\",\"live\":{\"receivedAt\":\"" + at + "\",\"status\":{\"panes\":["
+                    + "{\"index\":0,\"connected\":true,\"playerName\":\"[칭호]비숍초이씨\",\"bossRunning\":true,\"woodPerHour\":712,\"blessSeconds\":5050,"
+                    + "\"dungeonTimers\":[{\"name\":\"목둔 던전\",\"state\":\"open\"},{\"name\":\"용의 성지\",\"state\":\"cooldown\",\"remainingSeconds\":1112}]},"
+                    + "{\"index\":1,\"connected\":true,\"playerName\":\"부캐\",\"bossRunning\":false,\"woodPerHour\":0,"
+                    + "\"dungeonTimers\":[{\"name\":\"목둔 던전\",\"state\":\"cooldown\",\"remainingSeconds\":2525},{\"name\":\"용의 성지\",\"state\":\"open\"}]}"
+                    + "]}}}]";
+            android.widget.RemoteViews rv = WidgetProvider.render(this, new org.json.JSONArray(json));
+            android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+            box.setBackgroundColor(0xFF2B3A55);
+            int pad = (int) (12 * getResources().getDisplayMetrics().density);
+            box.setPadding(pad, pad, pad, pad);
+            android.view.View w = rv.apply(this, box);
+            box.addView(w, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    (int) (200 * getResources().getDisplayMetrics().density)));
+            new AlertDialog.Builder(this).setTitle("위젯 미리보기").setView(box).setPositiveButton("닫기", null).show();
+            KeepAliveService.updateState(this, 0, true, false, true); // 원격 알림 버튼 모양 확인용
+        } catch (Exception e) {
+            Toast.makeText(this, "미리보기 실패: " + e, Toast.LENGTH_LONG).show();
+            android.util.Log.e("epicro", "widget preview", e);
+        }
+    }
+
+    /** 위젯 [원격 시작]: 상태 화면에서 그 창의 [원격] 버튼을 앱이 대신 누름 (페이지가 뜰 때까지 최대 20초 다시 시도) */
+    private void startRemoteFromWidget(String key) {
+        if (remoteOn) { Toast.makeText(this, "이미 원격 중입니다", Toast.LENGTH_SHORT).show(); return; }
+        String js = "(function(k){if(location.hash!=='#status')location.hash='status';"
+                + "var b=document.querySelector('.pane[data-key=\"'+k+'\"] .remote-view')||document.querySelector('.device-remote[data-key=\"'+k+'\"]');"
+                + "if(!b)return'none';if(b.hidden)return'hidden';if(b.disabled)return'busy';b.click();return'ok';})("
+                + org.json.JSONObject.quote(key) + ")";
+        final int[] tries = {0};
+        Runnable attempt = new Runnable() {
+            @Override public void run() {
+                if (web == null || isFinishing()) return;
+                web.evaluateJavascript(js, v -> {
+                    if ("\"ok\"".equals(v)) { Toast.makeText(MainActivity.this, "원격을 요청했습니다", Toast.LENGTH_SHORT).show(); return; }
+                    if (++tries[0] < 20) { handler.postDelayed(this, 1000); return; }
+                    Toast.makeText(MainActivity.this, "\"hidden\"".equals(v)
+                            ? "지금은 원격을 열 수 없습니다 (PC epicro 의 [서버 연결] 창에서 화면 보기 허용 확인)"
+                            : "원격 버튼을 찾지 못했습니다", Toast.LENGTH_LONG).show();
+                });
+            }
+        };
+        handler.postDelayed(attempt, 800);
     }
 
     /** 알림 끄면 사이트 목록에서도 이 앱을 뺌 */
@@ -605,11 +716,29 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    /** 원격 중 백그라운드: 매크로 상태가 바뀌면 알림 버튼·글자를 맞춤 */
+    private void updateMacroNotification() {
+        if (web == null) return;
+        web.evaluateJavascript(JS_MACRO, v -> {
+            if (v == null || "null".equals(v) || v.equals(lastMacroState)) return;
+            lastMacroState = v;
+            try {
+                org.json.JSONObject j = new org.json.JSONObject((String) new org.json.JSONTokener(v).nextValue());
+                String k = j.optString("k");
+                int pane = -1;
+                try { pane = Integer.parseInt(k.substring(k.lastIndexOf(':') + 1)); } catch (Exception ignored) { }
+                KeepAliveService.updateState(this, pane, j.optBoolean("b"), j.optBoolean("l"), j.optBoolean("w", true));
+            } catch (Exception ignored) { }
+        });
+    }
+
     /** 원격 켜짐: 연결 유지 서비스 + 5분 뒤 알림 */
     private void enterBackgroundRemote() {
         wakeWeb();
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         KeepAliveService.start(this);
+        lastMacroState = null;
+        handler.postDelayed(this::updateMacroNotification, 500);
         handler.removeCallbacks(bgAlert);
         handler.postDelayed(bgAlert, BG_ALERT_MS);
     }

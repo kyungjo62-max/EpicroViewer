@@ -78,6 +78,13 @@ final class PushClient {
         }
     }
 
+    String[] put(String path, JSONObject body) throws Exception {
+        RequestBody rb = RequestBody.create(body.toString(), JSON);
+        try (Response r = http.newCall(site(path).put(rb).build()).execute()) {
+            return new String[]{String.valueOf(r.code()), r.body() != null ? r.body().string() : ""};
+        }
+    }
+
     // ── 받는 쪽 키 (한 번 만들어 저장) ──
 
     private KeyPair keys() throws Exception {

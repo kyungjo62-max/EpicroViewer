@@ -24,6 +24,12 @@ public class KeepAliveService extends Service {
     static final String CH_ALERT = "remote_alert_v2";
     private static final int NOTI_ID = 1;
 
+    static final String ACT_BOSS = "kr.ckj.epicro.BOSS", ACT_BELT = "kr.ckj.epicro.BELT",
+            ACT_END = "kr.ckj.epicro.END", ACT_STATE = "kr.ckj.epicro.STATE";
+    /** 원격 매크로 상태 (MainActivity 가 3초마다 알려 줌): 창 번호, 보스·벨트 동작 중, War3 있음 */
+    private int pane = -1;
+    private boolean boss, belt, war3 = true, known;
+
     private PowerManager.WakeLock wake;
     private WifiManager.WifiLock wifi;
 
@@ -58,20 +64,55 @@ public class KeepAliveService extends Service {
         return PendingIntent.getActivity(c, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        createChannels(this);
+    /** MainActivity 가 원격 매크로 상태를 알려 줌 (바뀐 경우만 부름) */
+    static void updateState(Context c, int pane, boolean boss, boolean belt, boolean war3) {
+        Intent i = new Intent(c, KeepAliveService.class).setAction(ACT_STATE)
+                .putExtra("pane", pane).putExtra("boss", boss).putExtra("belt", belt).putExtra("war3", war3);
+        try { c.startService(i); } catch (Exception ignored) { }
+    }
+
+    private PendingIntent action(String act, int req) {
+        return PendingIntent.getService(this, req, new Intent(this, KeepAliveService.class).setAction(act),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** 알림: 원격 켜짐 + [보스 시작/중지] [벨트 시작/중지] [원격 끝내기] */
+    private Notification build() {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CH_KEEP) : new Notification.Builder(this);
         // Android 12+: 기본은 알림을 최대 10초 늦게 띄움 → 즉시 표시
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
-        Notification n = b.setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle("epicro 원격 켜짐")
-                .setContentText("백그라운드에서 연결 유지 중")
+        String text = !known ? "백그라운드에서 연결 유지 중"
+                : (pane >= 0 ? "창 " + (pane + 1) + " · " : "") + (!war3 ? "War3 없음" : (boss ? "보스 소환 중" : "보스 꺼짐") + " · " + (belt ? "벨트 켜짐" : "벨트 꺼짐"));
+        b.setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setContentTitle("epicro 원격 조작 중")
+                .setContentText(text)
                 .setContentIntent(openApp(this))
                 .setOngoing(true)
-                .setVisibility(Notification.VISIBILITY_SECRET)
-                .build();
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_SECRET);
+        if (known && war3) {
+            b.addAction(new Notification.Action.Builder(null, boss ? "보스 중지" : "보스 시작", action(ACT_BOSS, 11)).build());
+            b.addAction(new Notification.Action.Builder(null, belt ? "벨트 중지" : "벨트 시작", action(ACT_BELT, 12)).build());
+        }
+        b.addAction(new Notification.Action.Builder(null, "원격 끝내기", action(ACT_END, 13)).build());
+        return b.build();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        createChannels(this);
+        String act = intent != null ? intent.getAction() : null;
+        if (ACT_STATE.equals(act)) {
+            pane = intent.getIntExtra("pane", -1);
+            boss = intent.getBooleanExtra("boss", false);
+            belt = intent.getBooleanExtra("belt", false);
+            war3 = intent.getBooleanExtra("war3", true);
+            known = true;
+        } else if (ACT_BOSS.equals(act) || ACT_BELT.equals(act) || ACT_END.equals(act)) {
+            MainActivity.remoteCommand(ACT_BOSS.equals(act) ? "boss" : ACT_BELT.equals(act) ? "belt" : "end");
+        }
+        Notification n = build();
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
