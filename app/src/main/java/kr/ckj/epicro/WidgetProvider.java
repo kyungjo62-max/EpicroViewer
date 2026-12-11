@@ -42,7 +42,10 @@ public class WidgetProvider extends AppWidgetProvider {
     @Override
     public void onReceive(Context c, Intent i) {
         super.onReceive(c, i);
-        if (ACT_REFRESH.equals(i.getAction())) refresh(c);
+        if (ACT_REFRESH.equals(i.getAction())) {
+            c.getSharedPreferences("widget", Context.MODE_PRIVATE).edit().remove("need_login").apply(); // ⟳ 는 직접 누른 것이니 다시 시도
+            refresh(c);
+        }
     }
 
     static boolean hasWidgets(Context c) {
@@ -65,11 +68,16 @@ public class WidgetProvider extends AppWidgetProvider {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, WidgetProvider.class));
         if (ids == null || ids.length == 0) return;
+        android.content.SharedPreferences sp = c.getSharedPreferences("widget", Context.MODE_PRIVATE);
+        if (sp.getBoolean("need_login", false)) return; // 로그인 풀림: 앱을 열 때까지 쉼 (헛요청 반복 안 함)
         new Thread(() -> {
             RemoteViews v;
             try {
                 String[] r = new PushClient(c).get("/api/devices");
-                v = "200".equals(r[0]) ? render(c, new JSONArray(r[1])) : message(c, "로그인이 필요합니다 (앱을 열어 주세요)");
+                if ("401".equals(r[0]) || "403".equals(r[0])) {
+                    sp.edit().putBoolean("need_login", true).apply();
+                    v = message(c, "로그인이 풀렸습니다 — 앱을 열어 다시 로그인해 주세요");
+                } else v = "200".equals(r[0]) ? render(c, new JSONArray(r[1])) : message(c, "불러오지 못했습니다 (⟳ 로 다시)");
             } catch (Exception e) {
                 v = message(c, "불러오지 못했습니다 (⟳ 로 다시)");
             }

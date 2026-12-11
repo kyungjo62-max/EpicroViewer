@@ -720,6 +720,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         inBackground = true; visible = false;
+        getSharedPreferences("widget", MODE_PRIVATE).edit().remove("need_login").apply(); // 앱을 열었으니 위젯 다시 시도
         WidgetProvider.refresh(this); // 앱에서 나갈 때 위젯도 최신으로
         bgSince = SystemClock.elapsedRealtime();
         CookieManager.getInstance().flush();

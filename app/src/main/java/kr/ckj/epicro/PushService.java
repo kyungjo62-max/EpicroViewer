@@ -15,9 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.SystemClock;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -39,99 +37,13 @@ public class PushService extends Service {
     private int fails;
     private ConnectivityManager.NetworkCallback netCb;
 
-    // ── 위젯 실시간: 화면이 켜져 있는 동안 사이트 실시간 상태(SSE)를 받아 바로 그림. 화면 꺼지면 끊음 ──
+    // ── 위젯 갱신: 화면이 켜져 있는 동안 1분마다 (시계 분이 바뀔 때) + 화면을 켜거나 잠금을 풀 때 ──
     private final android.content.BroadcastReceiver screenRx = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) stopLive(); else startLive();
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) return; // 화면 꺼지면 분 신호도 안 옴
+            WidgetProvider.refresh(c);
         }
     };
-    private volatile okhttp3.Call liveCall;
-    private final java.util.Map<String, JSONObject> live = new java.util.LinkedHashMap<>();
-    private long lastDraw;
-    private final Runnable liveRetry = this::startLive;
-
-    private boolean screenOn() {
-        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
-        return pm == null || pm.isInteractive();
-    }
-
-    private synchronized void startLive() {
-        if (stopping || liveCall != null || !screenOn() || !WidgetProvider.hasWidgets(this)) return;
-        if (pc == null) pc = new PushClient(this);
-        okhttp3.Call call = pc.stream("/api/live");
-        liveCall = call;
-        new Thread(() -> runLive(call)).start();
-    }
-
-    private synchronized void stopLive() {
-        main.removeCallbacks(liveRetry);
-        okhttp3.Call c = liveCall;
-        liveCall = null;
-        if (c != null) c.cancel();
-    }
-
-    private void runLive(okhttp3.Call call) {
-        try {
-            // 처음 한 번 전체 상태
-            String[] r = pc.get("/api/devices");
-            if ("200".equals(r[0])) {
-                JSONArray arr = new JSONArray(r[1]);
-                synchronized (live) {
-                    live.clear();
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject d = arr.getJSONObject(i);
-                        if (d.optJSONObject("live") != null) live.put(d.optString("id"), d.getJSONObject("live"));
-                    }
-                }
-                drawLive(true);
-            } else { WidgetProvider.refresh(this); }
-            try (okhttp3.Response resp = call.execute()) {
-                if (!resp.isSuccessful() || resp.body() == null) throw new Exception("live " + resp.code());
-                okio.BufferedSource src = resp.body().source();
-                String event = null;
-                StringBuilder data = new StringBuilder();
-                String line;
-                while (call == liveCall && (line = src.readUtf8Line()) != null) {
-                    if (line.isEmpty()) {
-                        if ("status".equals(event) && data.length() > 0) {
-                            JSONObject st = new JSONObject(data.toString());
-                            // 받은 순간이 최신 (남은 시간은 이 시각 기준)
-                            st.put("receivedAt", isoNow());
-                            synchronized (live) { live.put(st.optString("deviceId"), st); }
-                            drawLive(false);
-                        } else if ("removed".equals(event)) {
-                            WidgetProvider.refresh(this);
-                        }
-                        event = null;
-                        data.setLength(0);
-                    } else if (line.startsWith("event:")) event = line.substring(6).trim();
-                    else if (line.startsWith("data:")) data.append(line.substring(5).trim());
-                }
-            }
-        } catch (Exception ignored) { }
-        synchronized (this) { if (liveCall == call) liveCall = null; }
-        if (!stopping && screenOn()) main.postDelayed(liveRetry, 10_000); // 끊기면 10초 뒤 다시
-    }
-
-    /** 너무 자주 그리지 않게 (최소 3초 간격) */
-    private void drawLive(boolean force) {
-        long now = SystemClock.elapsedRealtime();
-        if (!force && now - lastDraw < 3000) return;
-        lastDraw = now;
-        JSONArray arr = new JSONArray();
-        synchronized (live) {
-            for (java.util.Map.Entry<String, JSONObject> e : live.entrySet()) {
-                try { arr.put(new JSONObject().put("id", e.getKey()).put("live", e.getValue())); } catch (Exception ignored) { }
-            }
-        }
-        WidgetProvider.draw(this, arr);
-    }
-
-    private static String isoNow() {
-        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US);
-        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-        return f.format(new java.util.Date());
-    }
 
     static void start(Context c) {
         Intent i = new Intent(c, PushService.class);
@@ -161,14 +73,13 @@ public class PushService extends Service {
         android.content.IntentFilter f = new android.content.IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_USER_PRESENT);
-        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_TIME_TICK); // 1분마다 (화면 켜져 있을 때만 옴)
         try { registerReceiver(screenRx, f); } catch (Exception ignored) { }
-        startLive();
+        WidgetProvider.refresh(this);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startLive(); // 위젯을 막 놓았거나 화면이 켜진 뒤면 실시간 시작
         return START_STICKY;
     }
 
@@ -177,7 +88,6 @@ public class PushService extends Service {
         stopping = true;
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(screenRx); } catch (Exception ignored) { }
-        stopLive();
         PushClient p = pc;
         if (p != null) new Thread(p::close).start();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
