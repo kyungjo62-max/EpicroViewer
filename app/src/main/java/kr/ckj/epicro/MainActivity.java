@@ -683,7 +683,7 @@ public class MainActivity extends Activity {
             int pad = (int) (10 * dp);
             box.setPadding(pad, pad, pad, pad);
             WidgetProvider.Kind[] kinds = {WidgetProvider.Kind.W4x2, WidgetProvider.Kind.W2x2, WidgetProvider.Kind.W2x1, WidgetProvider.Kind.W4x1};
-            int[][] size = {{-1, 196}, {180, 196}, {180, 64}, {-1, 74}};
+            int[][] size = {{-1, 190}, {180, 190}, {180, 60}, {-1, 70}}; // 실제 폰 칸보다 조금 작게 잡아 잘림 확인
             for (int i = 0; i < kinds.length; i++) {
                 android.widget.RemoteViews rv = WidgetProvider.render(this, kinds[i], arr);
                 android.view.View w = rv.apply(this, box);

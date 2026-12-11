@@ -220,7 +220,9 @@ public class WidgetProvider extends AppWidgetProvider {
         RemoteViews v = base(c, k);
         if (k.header) {
             String hm = newest[0] > 0 ? new SimpleDateFormat("HH:mm", Locale.KOREA).format(new Date(newest[0])) : "";
-            v.setTextViewText(R.id.head, (anyOnline[0] ? "● 연결됨" : "○ PC 꺼짐") + (hm.isEmpty() ? "" : " · " + hm + " 기준"));
+            v.setTextViewText(R.id.head, k == Kind.W2x2 // 2×2 는 머리줄이 좁아 짧게
+                    ? (anyOnline[0] ? "● " : "○ ") + hm
+                    : (anyOnline[0] ? "● 연결됨" : "○ PC 꺼짐") + (hm.isEmpty() ? "" : " · " + hm + " 기준"));
         }
         // 보여 줄 창: 한 창짜리는 고른 창 번호, 두 창짜리는 앞의 두 개
         List<Pane> show = new ArrayList<>();
@@ -256,7 +258,7 @@ public class WidgetProvider extends AppWidgetProvider {
             }
             v.setTextViewText(id(c, P + "_state"), x.state);
             v.setTextColor(id(c, P + "_state"), x.stateColor);
-            v.setTextViewText(id(c, P + "_belt"), x.belt ? "벨트 켜짐" : "벨트 꺼짐");
+            v.setTextViewText(id(c, P + "_belt"), x.belt ? "벨트 켬" : "벨트 끔");
             v.setTextColor(id(c, P + "_belt"), x.belt ? GREEN : GRAY);
             // 첫 줄: 보스 → 목재/시, 사냥 → 축복석, 그 밖엔 숨김
             int aRow = id(c, P + "_aRow");
