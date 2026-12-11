@@ -42,8 +42,9 @@ jobs:
             echo "===== CRASH LOG ====="; adb logcat -d -b crash || true
             echo "===== APP LOG ====="; adb logcat -d | grep -E "AndroidRuntime|FATAL|kr.ckj.epicro|epicro" | tail -120 || true
             echo "===== TOP ACTIVITY ====="; adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
+            adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
             adb shell am start -n kr.ckj.epicro/.MainActivity --ez widget_preview true
-            sleep 6
+            sleep 8
             adb exec-out screencap -p > widget.png || true
             echo "===== PNG BEGIN ====="; base64 -w 1500 widget.png | sed 's/^/B64:/'; echo "===== PNG END ====="
             echo "===== KEEPALIVE NOTI ====="; adb shell dumpsys notification --noredact | grep -A40 -E "pkg=kr.ckj.epicro.*keepalive_v2|keepalive_v2.*pkg=kr" | grep -E "actions=|android.title|android.text|\[[0-9]\] \"" | head -12 || true
