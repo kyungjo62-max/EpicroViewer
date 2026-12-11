@@ -132,6 +132,9 @@
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
     '.viewer-bar button.ep-rot{white-space:nowrap}' +
+    '.ep-rotmenu{position:fixed;z-index:2147483647;display:flex;flex-direction:column;gap:4px;padding:6px;background:#1f2233;border:1px solid #444a66;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.5)}' +
+    '.ep-rotmenu button{all:unset;box-sizing:border-box;min-width:110px;padding:10px 14px;border-radius:8px;color:#e8eaf6;font:15px/1.2 system-ui,sans-serif;cursor:pointer}' +
+    '.ep-rotmenu button[aria-pressed="true"]{background:#3b3f7a;color:#fff}' +
     // 가로: 영상은 왼쪽 끝(높이 꽉), 자판은 오른쪽 남는 칸에 겹치지 않게
     '.viewer{--ep-pw:clamp(300px,calc(100vw - 133.34vh),50vw)}' +
     '@media (orientation: landscape) and (max-height: 600px){.viewer.ep-side .viewer-area{margin-right:var(--ep-pw)}' +
@@ -355,6 +358,37 @@
   var ORIENT = ['auto', 'port', 'land'], ORIENT_TEXT = { auto: '↻ 자동', port: '▯ 세로', land: '▭ 가로' };
   function orientMode() { try { var m = localStorage.getItem('epOrient'); return ORIENT.indexOf(m) >= 0 ? m : 'auto'; } catch (e) { return 'auto'; } }
   function tellApp(m) { try { console.log('__ep:orient:' + m); } catch (e) { } } // 앱이 이 기록을 보고 방향을 바꿈
+  // 버튼을 누르면 [자동 / 세로 / 가로] 메뉴가 뜨고 하나를 고름. 바깥을 누르면 닫힘
+  function closeOrientMenu() { var x = document.querySelector('.ep-rotmenu'); if (x) x.remove(); }
+  function toggleOrientMenu(btn) {
+    if (document.querySelector('.ep-rotmenu')) { closeOrientMenu(); return; }
+    var r = btn.getBoundingClientRect(), cur = orientMode();
+    var menu = document.createElement('div');
+    menu.className = 'ep-rotmenu';
+    ORIENT.forEach(function (m) {
+      var it = document.createElement('button');
+      it.type = 'button'; it.textContent = ORIENT_TEXT[m] + (m === cur ? '  ✓' : '');
+      if (m === cur) it.setAttribute('aria-pressed', 'true');
+      it.addEventListener('click', function (e) {
+        e.stopPropagation();
+        try { localStorage.setItem('epOrient', m); } catch (er) { }
+        btn.textContent = ORIENT_TEXT[m];
+        closeOrientMenu();
+        tellApp(m);
+      });
+      menu.appendChild(it);
+    });
+    menu.style.top = Math.round(r.bottom + 4) + 'px';
+    document.body.appendChild(menu);
+    // 화면 밖으로 안 나가게 가로 위치 맞춤
+    var w = menu.offsetWidth, left = Math.min(Math.max(4, r.left), window.innerWidth - w - 4);
+    menu.style.left = Math.round(left) + 'px';
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (!e.target.closest || (!e.target.closest('.ep-rotmenu') && !e.target.closest('.ep-rot'))) closeOrientMenu();
+  }, true);
+  window.addEventListener('resize', closeOrientMenu);
+
   function ensureOrientButton(viewerEl) {
     var bar = viewerEl.querySelector('.viewer-bar');
     if (!bar || bar.querySelector('.ep-rot')) return;
@@ -366,12 +400,7 @@
     // [매크로] 바로 뒤 (없으면 [⋯] 앞)
     if (macro && macro.nextSibling) bar.insertBefore(btn, macro.nextSibling);
     else if (more) bar.insertBefore(btn, more); else bar.appendChild(btn);
-    btn.addEventListener('click', function () {
-      var next = ORIENT[(ORIENT.indexOf(orientMode()) + 1) % ORIENT.length];
-      try { localStorage.setItem('epOrient', next); } catch (e) { }
-      btn.textContent = ORIENT_TEXT[next];
-      tellApp(next);
-    });
+    btn.addEventListener('click', function (e) { e.stopPropagation(); toggleOrientMenu(btn); });
     tellApp(m); // 원격을 열 때 기억해 둔 방향 적용
   }
 
