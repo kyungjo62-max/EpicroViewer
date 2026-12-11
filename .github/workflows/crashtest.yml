@@ -48,7 +48,7 @@ jobs:
             adb exec-out screencap -p > widget.png || true
             echo "===== PNG BEGIN ====="; base64 -w 1500 widget.png | sed 's/^/B64:/'; echo "===== PNG END ====="
             echo "===== KEEPALIVE NOTI ====="; adb shell dumpsys notification --noredact | grep -A40 -E "pkg=kr.ckj.epicro.*keepalive_v2|keepalive_v2.*pkg=kr" | grep -E "actions=|android.title|android.text|\[[0-9]\] \"" | head -12 || true
-            echo "===== PREVIEW LOG ====="; adb logcat -d | grep -E "widget preview|epicro.*Exception" | head -20 || true
+            echo "===== PREVIEW LOG ====="; adb logcat -d | grep -E "widget preview|epicro.*Exception|SECURESTORE" | head -20 || true
             echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicro | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true
       - uses: actions/upload-artifact@v4
         if: always()

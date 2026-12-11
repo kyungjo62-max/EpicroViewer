@@ -464,6 +464,16 @@ public class MainActivity extends Activity {
             i.removeExtra("widget_preview");
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("hide_wait_asked", true).apply(); // 미리보기를 가리지 않게
             showWidgetPreview();
+            // 시험: 보안 저장소 암호화·풀기·평문 옮기기 확인 (로그로)
+            try {
+                SharedPreferences t = getSharedPreferences("selftest", MODE_PRIVATE);
+                t.edit().putString("plain", "https://epicro.kr/join/test").apply();
+                String a1 = SecureStore.get(t, "plain");
+                boolean moved = t.getString("plain", "").startsWith("enc1:");
+                String a2 = SecureStore.get(t, "plain");
+                android.util.Log.i("epicro", "SECURESTORE " + ("https://epicro.kr/join/test".equals(a1) && moved && a1.equals(a2) ? "OK" : "FAIL " + a1 + " " + moved + " " + a2));
+                t.edit().clear().apply();
+            } catch (Exception e) { android.util.Log.i("epicro", "SECURESTORE FAIL " + e); }
         }
         // 위젯 [원격 시작]
         String key = i.getStringExtra(WidgetProvider.EXTRA_REMOTE);
