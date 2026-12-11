@@ -39,3 +39,4 @@ jobs:
             echo "===== CRASH LOG ====="; adb logcat -d -b crash || true
             echo "===== APP LOG ====="; adb logcat -d | grep -E "AndroidRuntime|FATAL|kr.ckj.epicro|epicro" | tail -120 || true
             echo "===== TOP ACTIVITY ====="; adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
+            echo "===== STARTUP ====="; adb logcat -d | grep -E "Displayed kr.ckj|Skipped [0-9]+ frames.*|Davey" | head -10 || true
