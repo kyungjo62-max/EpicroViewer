@@ -36,15 +36,15 @@ public class WidgetProvider extends AppWidgetProvider {
             GRAY = Color.parseColor("#9A98A0"), WHITE = Color.parseColor("#F0EEE9"), YELLOW = Color.parseColor("#FFD38A");
     private static final long ONLINE_MS = 60_000L;
 
-    /** 위젯 종류: 레이아웃, 창 수, 창 고르기 여부, 머리줄·다음 레벨·던전 줄 유무 */
+    /** 위젯 종류: 레이아웃, 창 수(1 = 놓을 때 창을 고름), 머리줄·다음 레벨·던전 줄 유무 */
     enum Kind {
-        W4x2(R.layout.widget, 2, false, true, true, true),
-        W2x2(R.layout.widget_2x2, 1, true, true, true, true),
-        W2x1(R.layout.widget_2x1, 1, true, false, false, false),
-        W4x1(R.layout.widget_4x1, 2, false, false, false, false);
-        final int layout, slots; final boolean pick, header, rowB, dungeons;
-        Kind(int layout, int slots, boolean pick, boolean header, boolean rowB, boolean dungeons) {
-            this.layout = layout; this.slots = slots; this.pick = pick; this.header = header; this.rowB = rowB; this.dungeons = dungeons;
+        W4x2(R.layout.widget, 2, true, true, true),
+        W2x2(R.layout.widget_2x2, 1, true, true, true),
+        W2x1(R.layout.widget_2x1, 1, false, false, false),
+        W4x1(R.layout.widget_4x1, 2, false, false, false);
+        final int layout, slots; final boolean header, rowB, dungeons;
+        Kind(int layout, int slots, boolean header, boolean rowB, boolean dungeons) {
+            this.layout = layout; this.slots = slots; this.header = header; this.rowB = rowB; this.dungeons = dungeons;
         }
     }
 
@@ -60,7 +60,7 @@ public class WidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
-        refresh(c);
+        refresh(c, true); // 새로 놓은 위젯은 바로 채움 (여러 종류가 동시에 불려도 한 번만 받음)
         if (AlertChecker.enabled(c)) PushService.start(c); // 화면 켜진 동안 1분마다 갱신은 알림 받기 서비스가 맡음
     }
 
@@ -69,7 +69,7 @@ public class WidgetProvider extends AppWidgetProvider {
         super.onReceive(c, i);
         if (ACT_REFRESH.equals(i.getAction())) {
             c.getSharedPreferences("widget", Context.MODE_PRIVATE).edit().remove("need_login").apply(); // ⟳ 는 직접 누른 것이니 다시 시도
-            refresh(c);
+            refresh(c, true);
         }
     }
 
@@ -90,28 +90,65 @@ public class WidgetProvider extends AppWidgetProvider {
         return false;
     }
 
-    /** 위젯이 있으면 상태를 새로 받아 모든 위젯을 그림 (어디서 불러도 됨) */
-    static void refresh(Context ctx) {
+    // 갱신은 한 번에 하나씩, 너무 잦지 않게 (화면 켬·잠금 해제·분 신호가 한꺼번에 와도 한 번만)
+    private static final java.util.concurrent.ExecutorService ONE = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
+    private static volatile long lastFetch;          // elapsedRealtime
+    private static volatile boolean lastAllOff;      // 지난번에 켜진 PC 가 하나도 없었음
+    private static volatile String lastGood;         // 마지막으로 받은 상태 (아이템 목록은 뺀 것)
+    private static volatile long lastGoodAt;         // 그때 시각 (ms)
+    private static final long MIN_GAP = 20_000L, OFF_GAP = 5 * 60_000L;
+
+    /** 위젯이 있으면 상태를 새로 받아 모든 위젯을 그림 (어디서 불러도 됨). 1분 갱신처럼 자동으로 부를 때 */
+    static void refresh(Context ctx) { refresh(ctx, false); }
+
+    /** force = 사용자가 ⟳ 를 누르거나 창을 고르는 등 지금 바로 (간격 제한 무시) */
+    static void refresh(Context ctx, boolean force) {
         Context c = ctx.getApplicationContext();
         if (!hasWidgets(c)) return;
         SharedPreferences sp = c.getSharedPreferences("widget", Context.MODE_PRIVATE);
         if (sp.getBoolean("need_login", false)) return; // 로그인 풀림: 앱을 열 때까지 쉼 (헛요청 반복 안 함)
-        new Thread(() -> {
-            JSONArray data = null;
-            String msg;
+        long now = SystemClock.elapsedRealtime();
+        if (!force && lastFetch != 0 && now - lastFetch < (lastAllOff ? OFF_GAP : MIN_GAP)) return;
+        if (!busy.compareAndSet(false, true)) return; // 이미 받는 중
+        lastFetch = now;
+        ONE.execute(() -> {
             try {
-                String[] r = new PushClient(c).get("/api/devices");
-                if ("401".equals(r[0]) || "403".equals(r[0])) {
-                    sp.edit().putBoolean("need_login", true).apply();
-                    msg = "로그인이 풀렸습니다 — 앱을 열어 다시 로그인해 주세요";
-                } else if ("200".equals(r[0])) { data = new JSONArray(r[1]); msg = null; }
-                else msg = "불러오지 못했습니다 (⟳ 로 다시)";
-            } catch (Exception e) { msg = "불러오지 못했습니다 (⟳ 로 다시)"; }
-            drawAll(c, data, msg);
-        }).start();
+                JSONArray data = null;
+                String msg = null;
+                boolean stale = false;
+                try {
+                    String[] r = new PushClient(c).get("/api/devices");
+                    if ("401".equals(r[0]) || "403".equals(r[0])) {
+                        sp.edit().putBoolean("need_login", true).apply();
+                        msg = "로그인이 풀렸습니다 — 앱을 열어 다시 로그인해 주세요";
+                    } else if ("200".equals(r[0])) {
+                        data = slim(new JSONArray(r[1]));
+                        lastGood = data.toString();
+                        lastGoodAt = System.currentTimeMillis();
+                    }
+                } catch (Exception ignored) { }
+                if (data == null && msg == null) {
+                    // 잠깐 망이 끊김: 마지막으로 받은 걸로 그대로 그림 (남은 시간은 그때 기준으로 계속 줄어듦)
+                    if (lastGood != null) { data = new JSONArray(lastGood); stale = true; }
+                    else msg = "불러오지 못했습니다 (⟳ 로 다시)";
+                }
+                drawAll(c, data, msg, stale);
+            } catch (Exception ignored) {
+            } finally { busy.set(false); }
+        });
     }
 
-    private static void drawAll(Context c, JSONArray data, String msg) {
+    /** 위젯에 필요 없는 아이템 목록을 뺌 (기억해 둘 크기 줄이기) */
+    private static JSONArray slim(JSONArray devices) {
+        for (int i = 0; i < devices.length(); i++) {
+            JSONObject d = devices.optJSONObject(i);
+            if (d != null) d.remove("items");
+        }
+        return devices;
+    }
+
+    private static void drawAll(Context c, JSONArray data, String msg, boolean stale) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         long soonest = Long.MAX_VALUE;
         for (int k = 0; k < ALL.length; k++) {
@@ -119,7 +156,7 @@ public class WidgetProvider extends AppWidgetProvider {
                 try {
                     if (data == null) { m.updateAppWidget(id, message(c, KINDS[k], msg)); continue; }
                     long[] next = {Long.MAX_VALUE};
-                    m.updateAppWidget(id, render(c, KINDS[k], id, data, next));
+                    m.updateAppWidget(id, render(c, KINDS[k], id, data, next, stale));
                     soonest = Math.min(soonest, next[0]);
                 } catch (Exception ignored) { }
             }
@@ -129,7 +166,7 @@ public class WidgetProvider extends AppWidgetProvider {
 
     /** 시험용 미리보기 */
     static RemoteViews render(Context c, Kind k, JSONArray devices) throws Exception {
-        return render(c, k, 0, devices, new long[]{Long.MAX_VALUE});
+        return render(c, k, 0, devices, new long[]{Long.MAX_VALUE}, false);
     }
 
     // ── 그리기 ──
@@ -156,9 +193,11 @@ public class WidgetProvider extends AppWidgetProvider {
 
     private static PendingIntent openApp(Context c, String remoteKey, int req) {
         Intent i = new Intent(c, MainActivity.class)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                // 버튼마다 고유 주소: 알림·다른 위젯의 PendingIntent 와 내용이 섞이지 않게 (요청 번호만으론 겹칠 수 있음)
+                .setData(android.net.Uri.parse("epicro-widget://" + req + "/" + (remoteKey == null ? "open" : android.net.Uri.encode(remoteKey))));
         if (remoteKey != null) i.putExtra(EXTRA_REMOTE, remoteKey).putExtra(MainActivity.EXTRA_TOKEN, MainActivity.token(c));
-        return PendingIntent.getActivity(c, 500 + req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     /** 위젯에 보일 창 하나의 값 */
@@ -210,19 +249,29 @@ public class WidgetProvider extends AppWidgetProvider {
         return out;
     }
 
-    private static int id(Context c, String name) { return c.getResources().getIdentifier(name, "id", c.getPackageName()); }
+    private static final java.util.Map<String, Integer> IDS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 레이아웃 칸 번호 (한 번 찾으면 기억) */
+    private static int id(Context c, String name) {
+        Integer v = IDS.get(name);
+        if (v == null) { v = c.getResources().getIdentifier(name, "id", c.getPackageName()); IDS.put(name, v); }
+        return v;
+    }
 
-    static RemoteViews render(Context c, Kind k, int widgetId, JSONArray devices, long[] soonest) throws Exception {
+    static RemoteViews render(Context c, Kind k, int widgetId, JSONArray devices, long[] soonest, boolean stale) throws Exception {
         long now = System.currentTimeMillis();
         boolean[] anyOnline = {false};
         long[] newest = {0};
-        List<Pane> all = panes(devices, now, anyOnline, newest);
+        List<Pane> all = panes(devices, stale ? lastGoodAt : now, anyOnline, newest);
+        lastAllOff = !anyOnline[0];
+        // 받은 뒤 지난 시간은 실제 지금 기준으로 (오래된 데이터로 그릴 때도 남은 시간이 맞게)
+        if (stale) for (Pane x : all) x.elapsed += Math.max(0, now - lastGoodAt);
         RemoteViews v = base(c, k);
         if (k.header) {
             String hm = newest[0] > 0 ? new SimpleDateFormat("HH:mm", Locale.KOREA).format(new Date(newest[0])) : "";
             v.setTextViewText(R.id.head, k == Kind.W2x2 // 2×2 는 머리줄이 좁아 짧게
                     ? (anyOnline[0] ? "● " : "○ ") + hm
-                    : (anyOnline[0] ? "● 연결됨" : "○ PC 꺼짐") + (hm.isEmpty() ? "" : " · " + hm + " 기준"));
+                    : (anyOnline[0] ? "● 연결됨" : "○ PC 꺼짐") + (hm.isEmpty() ? "" : " · " + hm + " 기준"))
+                    + (stale ? " (갱신 실패)" : ""));
         }
         // 보여 줄 창: 한 창짜리는 고른 창 번호, 두 창짜리는 앞의 두 개
         List<Pane> show = new ArrayList<>();
@@ -232,6 +281,7 @@ public class WidgetProvider extends AppWidgetProvider {
         } else for (int i = 0; i < all.size() && show.size() < 2; i++) show.add(all.get(i));
 
         if (show.isEmpty()) {
+            if (k == Kind.W2x1) v.setViewVisibility(id(c, "p0_btn"), View.GONE); // 2×1 은 버튼이 칸 밖에 있음
             v.setViewVisibility(R.id.panes, View.GONE);
             v.setViewVisibility(R.id.empty, View.VISIBLE);
             v.setTextViewText(R.id.empty, !anyOnline[0] ? "켜져 있는 PC 가 없습니다" : k.slots == 1 ? "그 창에 War3 가 없습니다" : "War3 를 켠 창이 없습니다");
@@ -239,10 +289,12 @@ public class WidgetProvider extends AppWidgetProvider {
         }
         v.setViewVisibility(R.id.empty, View.GONE);
         v.setViewVisibility(R.id.panes, View.VISIBLE);
+        if (k == Kind.W2x1) v.setViewVisibility(id(c, "p0_btn"), View.VISIBLE);
         for (int s = 0; s < k.slots; s++) {
             String P = "p" + s;
-            if (s >= show.size()) { v.setViewVisibility(id(c, P), View.INVISIBLE); continue; }
-            v.setViewVisibility(id(c, P), View.VISIBLE);
+            int box = id(c, P); // 2×1 은 칸 묶음이 없음 (0)
+            if (s >= show.size()) { if (box != 0) v.setViewVisibility(box, View.INVISIBLE); continue; }
+            if (box != 0) v.setViewVisibility(box, View.VISIBLE);
             Pane x = show.get(s);
             // 이름 (창 번호는 작고 흐리게; 4×1 은 칸이 좁아 이름만)
             if (k == Kind.W4x1) v.setTextViewText(id(c, P + "_name"), x.name);
@@ -285,7 +337,7 @@ public class WidgetProvider extends AppWidgetProvider {
                     if (lu != null) sec = lu.has("seconds10m") && !lu.isNull("seconds10m") ? lu.optLong("seconds10m")
                             : lu.has("seconds1h") && !lu.isNull("seconds1h") ? lu.optLong("seconds1h") : 0;
                     v.setViewVisibility(bRow, View.VISIBLE);
-                    countdown(v, id(c, P + "_b"), id(c, P + "_bC"), sec > 0 ? sec * 1000 - x.elapsed : 0, "계산 중", WHITE);
+                    soonest[0] = Math.min(soonest[0], countdown(v, id(c, P + "_b"), id(c, P + "_bC"), sec > 0 ? sec * 1000 - x.elapsed : 0, "계산 중", WHITE));
                 } else v.setViewVisibility(bRow, View.GONE);
             }
             if (k.dungeons) {
@@ -299,8 +351,9 @@ public class WidgetProvider extends AppWidgetProvider {
 
     /** 717만 · 1.2억 (위젯 칸이 좁아서) */
     static String compact(long n) {
-        if (n >= 100_000_000L) return String.format(Locale.KOREA, "%.1f억", n / 1e8).replace(".0억", "억");
-        if (n >= 10_000L) return String.format(Locale.KOREA, "%,d만", Math.round(n / 1e4));
+        long man = Math.round(n / 1e4);
+        if (n >= 100_000_000L || man >= 10_000) return String.format(Locale.KOREA, "%.1f억", n / 1e8).replace(".0억", "억");
+        if (n >= 10_000L) return String.format(Locale.KOREA, "%,d만", man);
         return String.format(Locale.KOREA, "%,d", n);
     }
 

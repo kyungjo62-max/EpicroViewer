@@ -18,12 +18,15 @@ public class WidgetConfigActivity extends Activity {
             widgetId = in.getExtras().getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
         setResult(RESULT_CANCELED, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return; }
+        // 이 앱의 위젯인지 확인 (다른 앱이 엉뚱한 번호로 열지 못하게)
+        android.appwidget.AppWidgetProviderInfo info = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId);
+        if (info == null || info.provider == null || !getPackageName().equals(info.provider.getPackageName())) { finish(); return; }
         int cur = getSharedPreferences("widget", MODE_PRIVATE).getInt("slot_" + widgetId, 0);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("위젯에 보여 줄 창")
                 .setSingleChoiceItems(new String[]{"창 1", "창 2"}, cur, (d, which) -> {
                     getSharedPreferences("widget", MODE_PRIVATE).edit().putInt("slot_" + widgetId, which).apply();
-                    WidgetProvider.refresh(this);
+                    WidgetProvider.refresh(this, true);
                     setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
                     d.dismiss();
                 })

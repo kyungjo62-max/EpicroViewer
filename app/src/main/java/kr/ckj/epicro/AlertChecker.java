@@ -110,7 +110,8 @@ public class AlertChecker {
 
     private static PendingIntent openApp(Context c, int req, String url) {
         Intent i = new Intent(c, MainActivity.class)
-                .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .setData(android.net.Uri.parse("epicro-alert://" + req)); // 위젯 버튼과 섞이지 않게
         if (url != null && url.startsWith("/")) i.putExtra(EXTRA_URL, url);
         return PendingIntent.getActivity(c, 1000 + req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

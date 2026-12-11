@@ -51,7 +51,11 @@ public class PushService extends Service {
 
     // ── 위젯 갱신: 화면이 켜져 있는 동안 1분마다 (시계 분이 바뀔 때) + 화면을 켜거나 잠금을 풀 때 ──
     private final android.content.BroadcastReceiver screenRx = new android.content.BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { WidgetProvider.refresh(c); }
+        @Override public void onReceive(Context c, Intent i) {
+            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+            if (pm != null && !pm.isInteractive()) return; // 화면 꺼짐 (원격 중엔 CPU 가 깨어 있어 분 신호가 옴)
+            WidgetProvider.refresh(c);
+        }
     };
 
     static void start(Context c) { send(c, null); }
@@ -201,6 +205,7 @@ public class PushService extends Service {
                     }
                     @Override public void onMessage(String text) { show(text); }
                     @Override public void onError(String error) { main.post(PushService.this::retryLater); }
+                    @Override public void onKeysChanged() { main.post(() -> { main.removeCallbacks(subRetry); main.postDelayed(subRetry, 1000); }); }
                 });
                 if (stopping) p.close(); // 그사이 종료됐으면 남기지 않음
             } catch (Exception e) {
@@ -327,7 +332,7 @@ public class PushService extends Service {
             url = j.optString("url", null);
         } catch (Exception ignored) { }
         new AlertChecker(this).deliverPush(title, body, url, MainActivity.visible);
-        WidgetProvider.refresh(this); // 상태가 바뀌었을 테니 위젯도 새로
+        WidgetProvider.refresh(this, true); // 상태가 바뀌었을 테니 위젯도 바로
     }
 
     // ── 알림창 ──

@@ -384,13 +384,21 @@
     v.sticky.clear();
     try { v.kbdBuild && v.kbdBuild(); } catch (e) { } // 눌림 표시·Shift 글자 되돌림
   }
-  document.addEventListener('pointerdown', function (e) {
+  function metaBtn(e) {
     var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button');
     var v = viewer();
-    if (!b || !v || !v.control || b.dataset.key !== 'Meta') return;
+    return b && v && v.control && v.sticky && b.dataset.key === 'Meta' ? b : null; // 사이트 구조가 바뀌면(sticky 없음) 손대지 않음
+  }
+  // 윈도우 키는 누름·뗌·클릭 모두 사이트에 넘기지 않음 (사이트가 따로 한 번 더 누르지 않게)
+  ['pointerup', 'pointercancel', 'click'].forEach(function (t) {
+    document.addEventListener(t, function (e) { if (metaBtn(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  });
+  document.addEventListener('pointerdown', function (e) {
+    var b = metaBtn(e);
+    if (!b) return;
+    var v = viewer();
     // 윈도우 키: 사이트 대신 처리 (Ctrl·Alt·Shift 처럼 켜 두기)
     e.preventDefault(); e.stopImmediatePropagation();
-    if (!v.sticky) return;
     var on = !v.sticky.has('Meta');
     if (on) v.sticky.add('Meta'); else v.sticky.delete('Meta');
     try { viewerSend(v, { t: 'key', k: 'Meta', down: on }); } catch (x) { }
@@ -416,9 +424,12 @@
     if (shiftHeld) { try { sendRaw({ t: 'key', k: 'Shift', down: false }); } catch (e) { } shiftHeld = false; }
   }
   window.__epReleaseKeys = releaseEverything; // 앱이 화면을 닫기 직전에 부름
-  document.addEventListener('click', function (e) {
-    if (e.target && e.target.closest && e.target.closest('.viewer-close')) releaseEverything();
-  }, true);
+  // 끝내기: 사이트가 연결을 닫기 전에(누르는 순간) 먼저 키를 풂
+  ['pointerdown', 'click'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      if (e.target && e.target.closest && e.target.closest('.viewer-close')) releaseEverything();
+    }, true);
+  });
   window.addEventListener('pagehide', releaseEverything);
 
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임

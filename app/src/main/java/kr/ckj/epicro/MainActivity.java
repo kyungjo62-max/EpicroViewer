@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private boolean inBackground = false;
     /** 화면에 떠 있는지 (이때 온 푸시 알림은 '본 것'으로) */
     static volatile boolean visible = false;
+    private long lastKick; // epicro 밖 주소를 브라우저로 넘긴 때 (반복 막기)
     /** 이 앱이 만든 intent 표시 (위젯 원격 시작·업데이트 설치 결과). 다른 앱이 흉내 내지 못하게 */
     static final String EXTRA_TOKEN = "ep_token";
 
@@ -155,6 +156,7 @@ public class MainActivity extends Activity {
         setTitle("epicro 상태");
         updater = new Updater(this);
         current = new java.lang.ref.WeakReference<>(this);
+        new Thread(() -> SecureStore.get(getSharedPreferences(PREFS, MODE_PRIVATE), KEY_JOIN)).start(); // 예전 평문 키 링크를 암호화로 옮김
         KeepAliveService.createChannels(this);
         AlertChecker.createChannel(this);
         // 예전 15분 확인 작업이 남아 있으면 지움 (v34 에서 뺌, 사이트 웹 푸시로 즉시 받음)
@@ -255,6 +257,14 @@ public class MainActivity extends Activity {
                 boolean ours = "about:blank".equals(url) || (h != null && "https".equals(u.getScheme()) && (h.equals(HOST) || h.endsWith("." + HOST)));
                 if (ours) return;
                 view.stopLoading();
+                long now = SystemClock.elapsedRealtime();
+                boolean looping = now - lastKick < 10_000; // 상태 화면이 다시 밖으로 넘어감 (로그인 만료 등) → 반복하지 않음
+                lastKick = now;
+                if (looping) {
+                    view.loadUrl("about:blank");
+                    Toast.makeText(MainActivity.this, "사이트가 다른 주소로 넘어가 멈췄습니다. 메뉴의 [다시 로그인]을 눌러 주세요", Toast.LENGTH_LONG).show();
+                    return;
+                }
                 if (u != null && ("https".equals(u.getScheme()) || "http".equals(u.getScheme())))
                     try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 if (hasJoinUrl()) view.loadUrl(STATUS_URL);
@@ -460,7 +470,7 @@ public class MainActivity extends Activity {
         if (url != null && web != null && !remoteOn && hasJoinUrl() && safePath(url)) web.loadUrl("https://epicro.kr" + url);
         i.removeExtra(AlertChecker.EXTRA_URL);
         // 시험용: 위젯 모양 미리보기 (에뮬레이터 테스트에서 화면 확인)
-        if (i.getBooleanExtra("widget_preview", false)) {
+        if (i.getBooleanExtra("widget_preview", false) && isEmulator()) {
             i.removeExtra("widget_preview");
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("hide_wait_asked", true).apply(); // 미리보기를 가리지 않게
             showWidgetPreview();
@@ -661,6 +671,11 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** 자동 시험(에뮬레이터)에서만 시험용 기능을 켬 — 실제 폰에서는 다른 앱이 불러도 무시 */
+    private static boolean isEmulator() {
+        return "ranchu".equals(Build.HARDWARE) || "goldfish".equals(Build.HARDWARE) || Build.FINGERPRINT.contains("generic");
+    }
+
     /** 시험용 위젯 미리보기: 예시 데이터로 실제 위젯 화면을 그려 보여 줌 + 원격 알림 버튼 모양 확인 */
     private void showWidgetPreview() {
         try {
@@ -780,7 +795,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         inBackground = true; visible = false;
         getSharedPreferences("widget", MODE_PRIVATE).edit().remove("need_login").apply(); // 앱을 열었으니 위젯 다시 시도
-        WidgetProvider.refresh(this); // 앱에서 나갈 때 위젯도 최신으로
+        WidgetProvider.refresh(this, true); // 앱에서 나갈 때 위젯도 최신으로
         bgSince = SystemClock.elapsedRealtime();
         CookieManager.getInstance().flush();
         if (remoteOn || webPaused) {
@@ -871,11 +886,12 @@ public class MainActivity extends Activity {
         if (current.get() == this) current = new java.lang.ref.WeakReference<>(null);
         // 알림 받기 서비스 때문에 앱이 살아 있어도, 닫은 화면의 원격 영상·연결이 뒤에서 계속 돌지 않게 웹 화면을 없앰.
         // 원격 중이었으면 먼저 눌려 있던 키를 모두 풀고 원격을 정상 종료한 뒤(0.5초) 없앰
+        if (web != null) // 원격 여부 확인이 늦을 수 있어 키 풀기는 항상 (원격이 없으면 아무 일도 안 함)
+            web.evaluateJavascript("(function(){try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
+                    + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}})()", null);
         if (web != null && remoteOn) {
             final WebView w = web;
             web = null;
-            w.evaluateJavascript("(function(){try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
-                    + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}})()", null);
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 try { ((android.view.ViewGroup) w.getParent()).removeView(w); } catch (Exception ignored) { }
                 w.destroy();

@@ -29,6 +29,14 @@ import javax.crypto.spec.SecretKeySpec;
 final class WebPushCrypto {
     private WebPushCrypto() { }
 
+    private static ECParameterSpec p256;
+
+    /** P-256 곡선 정보 (한 번 만들어 둠) */
+    static synchronized ECParameterSpec curve() throws Exception {
+        if (p256 == null) p256 = ((ECPublicKey) newKeys().getPublic()).getParams();
+        return p256;
+    }
+
     static KeyPair newKeys() throws Exception {
         KeyPairGenerator g = KeyPairGenerator.getInstance("EC");
         g.initialize(new ECGenParameterSpec("secp256r1"));

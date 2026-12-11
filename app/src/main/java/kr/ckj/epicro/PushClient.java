@@ -32,6 +32,8 @@ final class PushClient {
         void onEndpoint(String endpoint);
         void onMessage(String text);
         void onError(String error);
+        /** 받는 키를 새로 만들었음 → 사이트에 다시 등록해야 함 */
+        default void onKeysChanged() { }
     }
 
     static final String SITE = "https://epicro.kr";
@@ -42,6 +44,7 @@ final class PushClient {
     private final Context ctx;
     private final SharedPreferences prefs;
     private final OkHttpClient http, wsHttp;
+    private static OkHttpClient sharedHttp, sharedWs; // 앱 전체에서 하나 (연결·TLS 재사용, 위젯 1분 갱신마다 새로 만들지 않게)
     private WebSocket ws;
     private Listener listener;
     private String vapid;
@@ -49,17 +52,23 @@ final class PushClient {
     PushClient(Context c) {
         ctx = c.getApplicationContext();
         prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        // 사이트 요청: 망이 끊겨도 무한정 기다리지 않게 시간 제한
-        http = new OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .writeTimeout(30, TimeUnit.SECONDS)
-                .build();
-        // 푸시 서버 연결: 계속 붙어 있어야 하니 읽기 제한 없음, 4분마다 살아 있는지 확인
-        wsHttp = http.newBuilder()
-                .readTimeout(0, TimeUnit.MILLISECONDS)
-                .pingInterval(4, TimeUnit.MINUTES)
-                .build();
+        synchronized (PushClient.class) {
+            if (sharedHttp == null) {
+                // 사이트 요청: 망이 끊겨도 무한정 기다리지 않게 시간 제한
+                sharedHttp = new OkHttpClient.Builder()
+                        .connectTimeout(15, TimeUnit.SECONDS)
+                        .readTimeout(30, TimeUnit.SECONDS)
+                        .writeTimeout(30, TimeUnit.SECONDS)
+                        .build();
+                // 푸시 서버 연결: 계속 붙어 있어야 하니 읽기 제한 없음, 4분마다 살아 있는지 확인
+                sharedWs = sharedHttp.newBuilder()
+                        .readTimeout(0, TimeUnit.MILLISECONDS)
+                        .pingInterval(4, TimeUnit.MINUTES)
+                        .build();
+            }
+            http = sharedHttp;
+            wsHttp = sharedWs;
+        }
     }
 
     // ── 사이트 API (앱의 로그인 쿠키로) ──
@@ -94,24 +103,45 @@ final class PushClient {
 
     // ── 받는 쪽 키 (한 번 만들어 저장) ──
 
+    // 앱 전체에서 한 벌 (알림 받을 때마다 보안 저장소를 다시 열지 않게). 동시에 새로 만드는 일이 없게 클래스 단위로 잠금
+    private static KeyPair cachedKeys;
+    private static byte[] cachedAuth;
+
+    /**
+     * 받는 키. 없거나 확실히 잃었을 때만 새로 만듦 (보안 저장소 일시 오류면 예외 → 이번만 실패, 멀쩡한 키를 덮어쓰지 않음).
+     * 새로 만들면 사이트 등록이 무효가 되니 리스너에 알림
+     */
     private KeyPair keys() throws Exception {
-        String priv = SecureStore.get(prefs, "priv"), pub = prefs.getString("pub", null);
-        if (priv != null && pub != null && SecureStore.get(prefs, "auth") != null) {
-            KeyPair ref = WebPushCrypto.newKeys(); // 곡선 정보만 빌림
-            PublicKey p = WebPushCrypto.fromRaw(WebPushCrypto.unb64u(pub), ((ECPublicKey) ref.getPublic()).getParams());
-            PrivateKey k = WebPushCrypto.privateFrom(WebPushCrypto.unb64u(priv));
-            return new KeyPair(p, k);
+        synchronized (PushClient.class) {
+            if (cachedKeys != null && cachedAuth != null) return cachedKeys;
+            String priv = null, auth = null;
+            boolean lost = false;
+            try { priv = SecureStore.getStrict(prefs, "priv"); auth = SecureStore.getStrict(prefs, "auth"); }
+            catch (SecureStore.Lost e) { lost = true; }
+            String pub = prefs.getString("pub", null);
+            if (!lost && priv != null && auth != null && pub != null) {
+                PublicKey p = WebPushCrypto.fromRaw(WebPushCrypto.unb64u(pub), WebPushCrypto.curve());
+                PrivateKey k = WebPushCrypto.privateFrom(WebPushCrypto.unb64u(priv));
+                cachedKeys = new KeyPair(p, k);
+                cachedAuth = WebPushCrypto.unb64u(auth);
+                return cachedKeys;
+            }
+            // 새 키 (처음이거나 예전 키를 확실히 잃음) → 사이트에 새 키로 다시 등록해야 함
+            KeyPair kp = WebPushCrypto.newKeys();
+            byte[] a = WebPushCrypto.newAuth();
+            SecureStore.put(prefs, "priv", WebPushCrypto.b64u(kp.getPrivate().getEncoded()));
+            SecureStore.put(prefs, "auth", WebPushCrypto.b64u(a));
+            prefs.edit().putString("pub", WebPushCrypto.b64u(WebPushCrypto.raw(kp.getPublic()))).remove("subscribed").apply();
+            cachedKeys = kp;
+            cachedAuth = a;
         }
-        // 새 키 (처음이거나, 보안 저장소 키가 사라져 예전 키를 못 풀 때) → 사이트에 새 키로 다시 등록해야 함
-        KeyPair kp = WebPushCrypto.newKeys();
-        prefs.edit().putString("pub", WebPushCrypto.b64u(WebPushCrypto.raw(kp.getPublic()))).remove("subscribed").apply();
-        SecureStore.put(prefs, "priv", WebPushCrypto.b64u(kp.getPrivate().getEncoded()));
-        SecureStore.put(prefs, "auth", WebPushCrypto.b64u(WebPushCrypto.newAuth()));
-        return kp;
+        Listener l = listener;
+        if (l != null) l.onKeysChanged();
+        return cachedKeys;
     }
 
     String p256dh() throws Exception { return WebPushCrypto.b64u(WebPushCrypto.raw(keys().getPublic())); }
-    String auth() throws Exception { keys(); String a = SecureStore.get(prefs, "auth"); return a == null ? "" : a; }
+    String auth() throws Exception { keys(); return WebPushCrypto.b64u(cachedAuth); }
     String endpoint() { return prefs.getString("endpoint", null); }
     /** 저장된 사이트 서버 키 (없으면 null) */
     String vapid() { return prefs.getString("vapid", null); }
@@ -204,7 +234,7 @@ final class PushClient {
                     try {
                         KeyPair kp = keys();
                         plain = new String(WebPushCrypto.decrypt(WebPushCrypto.unb64u(data), kp.getPrivate(), kp.getPublic(),
-                                WebPushCrypto.unb64u(auth())), "UTF-8");
+                                cachedAuth), "UTF-8");
                     } catch (Exception e) { return; } // 알림 하나를 못 풀었다고 연결까지 다시 맺지 않음
                 }
                 if (listener != null) listener.onMessage(plain);
