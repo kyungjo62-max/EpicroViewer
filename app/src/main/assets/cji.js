@@ -374,6 +374,38 @@
     });
   }
 
+  // ── 사이트 기본 자판의 Ctrl·Alt·Shift·윈도우 키: 누르면 켜진 채로 있다가, 다른 키를 하나 누르면 자동으로 풀림 ──
+  // (사이트는 다시 누를 때까지 계속 눌린 채 둠. 윈도우 키는 원래 한 번 누름이라 Win+R 같은 조합이 안 됐음)
+  var MODS = { Control: 1, Alt: 1, Shift: 1, Meta: 1 };
+  var NOT_KEYS = { fn: 1, game: 1, full: 1 }; // 자판 모양만 바꾸는 버튼
+  function releaseMods(v) {
+    if (!v || !v.sticky || !v.sticky.size) return;
+    v.sticky.forEach(function (k) { try { viewerSend(v, { t: 'key', k: k, down: false }); } catch (e) { } });
+    v.sticky.clear();
+    try { v.kbdBuild && v.kbdBuild(); } catch (e) { } // 눌림 표시·Shift 글자 되돌림
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button');
+    var v = viewer();
+    if (!b || !v || !v.control || b.dataset.key !== 'Meta') return;
+    // 윈도우 키: 사이트 대신 처리 (Ctrl·Alt·Shift 처럼 켜 두기)
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!v.sticky) return;
+    var on = !v.sticky.has('Meta');
+    if (on) v.sticky.add('Meta'); else v.sticky.delete('Meta');
+    try { viewerSend(v, { t: 'key', k: 'Meta', down: on }); } catch (x) { }
+    b.setAttribute('aria-pressed', String(on));
+    try { navigator.vibrate && navigator.vibrate(8); } catch (x) { }
+  }, true);
+  document.addEventListener('pointerup', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button');
+    if (!b) return;
+    var k = b.dataset.key;
+    if (!k || MODS[k] || NOT_KEYS[k]) return;
+    // 일반 키를 뗀 뒤(사이트가 키 뗌을 보낸 다음) 켜 둔 조합 키를 모두 풂
+    setTimeout(function () { releaseMods(viewer()); }, 30);
+  }, true);
+
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
     var el = document.querySelector('.viewer');
