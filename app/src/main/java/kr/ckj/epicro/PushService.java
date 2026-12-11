@@ -24,7 +24,9 @@ import org.json.JSONObject;
  * 받는 주소를 사이트에 한 번 등록해 두면 그 뒤로는 로그인 없이도 옴
  */
 public class PushService extends Service {
-    private static final String CH_WAIT = "push_wait_v1";
+    private static final String CH_WAIT = "push_wait_v2"; // 숨김 (알림창에 안 보임)
+    private static final String CH_WAIT_SHOWN = "push_wait_v1"; // 숨김이 안 되는 폰용 (가장 낮은 단계)
+    private static final int NID_PROBLEM = 8;
     private static final int NID = 7;
     private static final long[] BACKOFF = {3_000, 10_000, 30_000, 60_000, 180_000, 300_000};
 
@@ -48,9 +50,11 @@ public class PushService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        Notification n = waitNotification();
-        if (Build.VERSION.SDK_INT >= 34) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
-        else startForeground(NID, n);
+        try {
+            startFg(buildWait(CH_WAIT));
+        } catch (Exception e) { // 숨긴 알림으로 시작이 안 되는 폰이면 가장 낮은 단계로
+            startFg(buildWait(CH_WAIT_SHOWN));
+        }
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && Build.VERSION.SDK_INT >= 24) {
             netCb = new ConnectivityManager.NetworkCallback() {
@@ -142,23 +146,45 @@ public class PushService extends Service {
 
     // ── 고정 알림 ("알림 대기 중") ──
 
-    private Notification waitNotification() { return buildWait(null); }
-
-    private void setWait(String problem) {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) nm.notify(NID, buildWait(problem));
+    private void startFg(Notification n) {
+        if (Build.VERSION.SDK_INT >= 34) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
+        else startForeground(NID, n);
     }
 
-    private Notification buildWait(String problem) {
+    /** 확인이 필요한 일(로그인·등록 실패)은 고정 알림 대신 보이는 알림으로. null = 해결됨 → 지움 */
+    private void setWait(String problem) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        if (problem == null) { nm.cancel(NID_PROBLEM); return; }
+        AlertChecker.createChannel(this);
+        Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PendingIntent pi = PendingIntent.getActivity(this, 4, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, AlertChecker.CH_ALERTS) : new Notification.Builder(this);
+        b.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("epicro 알림: 확인 필요")
+                .setContentText(problem)
+                .setContentIntent(pi).setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_SECRET);
+        nm.notify(NID_PROBLEM, b.build());
+    }
+
+    /** 알림 받기용 고정 알림. 기본은 숨김 채널이라 알림창에도 안 보임 */
+    private Notification buildWait(String channel) {
+        String problem = null;
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel(CH_WAIT, "알림 대기 (고정)", NotificationManager.IMPORTANCE_MIN);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            boolean hidden = CH_WAIT.equals(channel);
+            NotificationChannel ch = new NotificationChannel(channel, hidden ? "알림 받기 (숨김)" : "알림 대기 (고정)",
+                    hidden ? NotificationManager.IMPORTANCE_NONE : NotificationManager.IMPORTANCE_MIN);
             ch.setShowBadge(false);
             ch.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
-            getSystemService(NotificationManager.class).createNotificationChannel(ch);
+            nm.createNotificationChannel(ch);
+            if (hidden) try { nm.deleteNotificationChannel(CH_WAIT_SHOWN); } catch (Exception ignored) { } // 예전 보이던 것 정리
         }
         Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent pi = PendingIntent.getActivity(this, 3, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_WAIT) : new Notification.Builder(this);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, channel) : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
                 .setContentTitle(problem == null ? "epicro 알림 받는 중" : "epicro 알림: 확인 필요")
                 .setContentText(problem == null ? "사이트 알림을 바로 받습니다" : problem)
