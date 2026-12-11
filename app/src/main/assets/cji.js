@@ -406,6 +406,21 @@
     setTimeout(function () { releaseMods(viewer()); }, 30);
   }, true);
 
+  // 원격을 끄면(끝내기·페이지 닫힘) 눌려 있던 키를 무조건 모두 풂 (PC 에 Ctrl·Shift 등이 눌린 채 남지 않게)
+  function releaseEverything() {
+    var v = viewer();
+    if (!v) return;
+    releaseMods(v);
+    try { v.releaseAll && v.releaseAll(); } catch (e) { } // 사이트 쪽: 누르고 있던 키·마우스 버튼까지
+    queue = [];
+    if (shiftHeld) { try { sendRaw({ t: 'key', k: 'Shift', down: false }); } catch (e) { } shiftHeld = false; }
+  }
+  window.__epReleaseKeys = releaseEverything; // 앱이 화면을 닫기 직전에 부름
+  document.addEventListener('click', function (e) {
+    if (e.target && e.target.closest && e.target.closest('.viewer-close')) releaseEverything();
+  }, true);
+  window.addEventListener('pagehide', releaseEverything);
+
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
     var el = document.querySelector('.viewer');

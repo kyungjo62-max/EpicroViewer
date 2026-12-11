@@ -869,7 +869,18 @@ public class MainActivity extends Activity {
         applyRemoteTuning(false);
         KeepAliveService.stop(this);
         if (current.get() == this) current = new java.lang.ref.WeakReference<>(null);
-        // 알림 받기 서비스 때문에 앱이 살아 있어도, 닫은 화면의 원격 영상·연결이 뒤에서 계속 돌지 않게 웹 화면을 없앰
+        // 알림 받기 서비스 때문에 앱이 살아 있어도, 닫은 화면의 원격 영상·연결이 뒤에서 계속 돌지 않게 웹 화면을 없앰.
+        // 원격 중이었으면 먼저 눌려 있던 키를 모두 풀고 원격을 정상 종료한 뒤(0.5초) 없앰
+        if (web != null && remoteOn) {
+            final WebView w = web;
+            web = null;
+            w.evaluateJavascript("(function(){try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
+                    + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}})()", null);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                try { ((android.view.ViewGroup) w.getParent()).removeView(w); } catch (Exception ignored) { }
+                w.destroy();
+            }, 500);
+        }
         if (web != null) {
             try {
                 web.loadUrl("about:blank");
