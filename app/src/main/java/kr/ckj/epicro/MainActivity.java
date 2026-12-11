@@ -666,21 +666,35 @@ public class MainActivity extends Activity {
         try {
             String at = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US) {{
                 setTimeZone(java.util.TimeZone.getTimeZone("UTC")); }}.format(new java.util.Date());
+            // 창 1: 보스 소환 중(벨트 꺼짐), 창 2: 사냥 중(벨트 켜짐, 경험치 오르는 중)
             String json = "[{\"id\":\"dev1\",\"live\":{\"receivedAt\":\"" + at + "\",\"status\":{\"panes\":["
-                    + "{\"index\":0,\"connected\":true,\"playerName\":\"[칭호]비숍초이씨\",\"bossRunning\":true,\"woodPerHour\":712,\"blessSeconds\":5050,"
+                    + "{\"index\":0,\"connected\":true,\"playerName\":\"[칭호]ckj00\",\"bossRunning\":true,\"beltRunning\":false,\"woodPerHour\":7170755,\"blessSeconds\":null,"
+                    + "\"levelUp\":{\"paused\":true},"
                     + "\"dungeonTimers\":[{\"name\":\"목둔 던전\",\"state\":\"open\"},{\"name\":\"용의 성지\",\"state\":\"cooldown\",\"remainingSeconds\":1112}]},"
-                    + "{\"index\":1,\"connected\":true,\"playerName\":\"부캐\",\"bossRunning\":false,\"woodPerHour\":0,"
+                    + "{\"index\":1,\"connected\":true,\"playerName\":\"ckj01\",\"bossRunning\":false,\"beltRunning\":true,\"woodPerHour\":0,\"blessSeconds\":3942,"
+                    + "\"levelUp\":{\"paused\":false,\"seconds10m\":8130,\"seconds1h\":9000},"
                     + "\"dungeonTimers\":[{\"name\":\"목둔 던전\",\"state\":\"cooldown\",\"remainingSeconds\":2525},{\"name\":\"용의 성지\",\"state\":\"open\"}]}"
                     + "]}}}]";
-            android.widget.RemoteViews rv = WidgetProvider.render(this, new org.json.JSONArray(json));
-            android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+            org.json.JSONArray arr = new org.json.JSONArray(json);
+            float dp = getResources().getDisplayMetrics().density;
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
             box.setBackgroundColor(0xFF2B3A55);
-            int pad = (int) (12 * getResources().getDisplayMetrics().density);
+            int pad = (int) (10 * dp);
             box.setPadding(pad, pad, pad, pad);
-            android.view.View w = rv.apply(this, box);
-            box.addView(w, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    (int) (200 * getResources().getDisplayMetrics().density)));
-            new AlertDialog.Builder(this).setTitle("위젯 미리보기").setView(box).setPositiveButton("닫기", null).show();
+            WidgetProvider.Kind[] kinds = {WidgetProvider.Kind.W4x2, WidgetProvider.Kind.W2x2, WidgetProvider.Kind.W2x1, WidgetProvider.Kind.W4x1};
+            int[][] size = {{-1, 196}, {180, 196}, {180, 64}, {-1, 74}};
+            for (int i = 0; i < kinds.length; i++) {
+                android.widget.RemoteViews rv = WidgetProvider.render(this, kinds[i], arr);
+                android.view.View w = rv.apply(this, box);
+                android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                        size[i][0] < 0 ? -1 : (int) (size[i][0] * dp), (int) (size[i][1] * dp));
+                lp.bottomMargin = (int) (8 * dp);
+                box.addView(w, lp);
+            }
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.addView(box);
+            new AlertDialog.Builder(this).setTitle("위젯 미리보기").setView(sv).setPositiveButton("닫기", null).show();
         } catch (Exception e) {
             Toast.makeText(this, "미리보기 실패: " + e, Toast.LENGTH_LONG).show();
             android.util.Log.e("epicro", "widget preview", e);
