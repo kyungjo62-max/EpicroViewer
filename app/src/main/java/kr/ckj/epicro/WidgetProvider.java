@@ -34,12 +34,29 @@ public class WidgetProvider extends AppWidgetProvider {
     private static final long ONLINE_MS = 60_000L;
 
     @Override
-    public void onUpdate(Context c, AppWidgetManager m, int[] ids) { refresh(c); }
+    public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
+        refresh(c);
+        if (AlertChecker.enabled(c)) PushService.start(c); // 실시간 갱신은 알림 받기 서비스가 맡음
+    }
 
     @Override
     public void onReceive(Context c, Intent i) {
         super.onReceive(c, i);
         if (ACT_REFRESH.equals(i.getAction())) refresh(c);
+    }
+
+    static boolean hasWidgets(Context c) {
+        int[] ids = AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c, WidgetProvider.class));
+        return ids != null && ids.length > 0;
+    }
+
+    /** 이미 받은 상태로 바로 그림 (실시간 스트림용, 통신 없음) */
+    static void draw(Context ctx, JSONArray devices) {
+        Context c = ctx.getApplicationContext();
+        AppWidgetManager m = AppWidgetManager.getInstance(c);
+        int[] ids = m.getAppWidgetIds(new ComponentName(c, WidgetProvider.class));
+        if (ids == null || ids.length == 0) return;
+        try { m.updateAppWidget(ids, render(c, devices)); } catch (Exception ignored) { }
     }
 
     /** 위젯이 있으면 상태를 새로 받아 그림 (어디서 불러도 됨) */

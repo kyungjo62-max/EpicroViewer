@@ -78,6 +78,11 @@ final class PushClient {
         }
     }
 
+    /** 사이트 실시간 상태 스트림 (SSE). 끊으려면 돌려받은 Call 을 cancel */
+    okhttp3.Call stream(String path) {
+        return http.newCall(site(path).header("Accept", "text/event-stream").get().build());
+    }
+
     String[] put(String path, JSONObject body) throws Exception {
         RequestBody rb = RequestBody.create(body.toString(), JSON);
         try (Response r = http.newCall(site(path).put(rb).build()).execute()) {
