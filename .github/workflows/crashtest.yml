@@ -31,9 +31,11 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          profile: pixel_6
           script: |
             adb install -r app/build/outputs/apk/release/*.apk
             adb shell pm grant kr.ckj.epicro android.permission.POST_NOTIFICATIONS || true
+            adb shell dumpsys deviceidle whitelist +kr.ckj.epicro || true
             adb logcat -c
             adb shell am start -n kr.ckj.epicro/.MainActivity
             sleep 25
