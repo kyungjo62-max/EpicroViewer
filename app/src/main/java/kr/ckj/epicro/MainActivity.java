@@ -637,27 +637,37 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 위젯 [원격 시작]: 상태 화면에서 그 창의 [원격] 버튼을 앱이 대신 누름 (페이지가 뜰 때까지 최대 20초 다시 시도) */
+    /**
+     * 위젯 [원격 시작]: 상태 화면이 다 뜬 뒤(로그인·창 카드까지) 그 창의 [원격] 버튼을 앱이 대신 누름.
+     * 최대 45초 기다리고, 20초가 지나도 "불러오는 중"이면 한 번 새로고침
+     */
     private void startRemoteFromWidget(String key) {
         if (remoteOn) { Toast.makeText(this, "이미 원격 중입니다", Toast.LENGTH_SHORT).show(); return; }
-        String js = "(function(k){if(location.hash!=='#status')location.hash='status';"
+        Toast.makeText(this, "원격 준비 중…", Toast.LENGTH_SHORT).show();
+        String js = "(function(k){var l=document.getElementById('loading');if(l&&!l.hidden)return'loading';"
+                + "if(!document.querySelector('#bottomTabs [data-view=status]:not([hidden])')&&!document.querySelector('.pane'))return'loading';"
+                + "if(location.hash!=='#status'){location.hash='status';return'wait';}"
                 + "var b=document.querySelector('.pane[data-key=\"'+k+'\"] .remote-view')||document.querySelector('.device-remote[data-key=\"'+k+'\"]');"
                 + "if(!b)return'none';if(b.hidden)return'hidden';if(b.disabled)return'busy';b.click();return'ok';})("
                 + org.json.JSONObject.quote(key) + ")";
         final int[] tries = {0};
+        final boolean[] reloaded = {false};
         Runnable attempt = new Runnable() {
             @Override public void run() {
-                if (web == null || isFinishing()) return;
+                if (web == null || isFinishing() || remoteOn) return;
                 web.evaluateJavascript(js, v -> {
                     if ("\"ok\"".equals(v)) { Toast.makeText(MainActivity.this, "원격을 요청했습니다", Toast.LENGTH_SHORT).show(); return; }
-                    if (++tries[0] < 20) { handler.postDelayed(this, 1000); return; }
+                    tries[0]++;
+                    if ("\"loading\"".equals(v) && tries[0] == 20 && !reloaded[0]) { reloaded[0] = true; web.reload(); }
+                    if (tries[0] < 45) { handler.postDelayed(this, 1000); return; }
                     Toast.makeText(MainActivity.this, "\"hidden\"".equals(v)
                             ? "지금은 원격을 열 수 없습니다 (PC epicro 의 [서버 연결] 창에서 화면 보기 허용 확인)"
-                            : "원격 버튼을 찾지 못했습니다", Toast.LENGTH_LONG).show();
+                            : "\"loading\"".equals(v) ? "사이트가 뜨지 않아 원격을 열지 못했습니다 (새로고침 후 다시)"
+                            : "그 창의 원격 버튼을 찾지 못했습니다 (War3 가 꺼졌을 수 있음)", Toast.LENGTH_LONG).show();
                 });
             }
         };
-        handler.postDelayed(attempt, 800);
+        handler.postDelayed(attempt, 1500);
     }
 
     /** 알림 끄면 사이트 목록에서도 이 앱을 뺌 */
