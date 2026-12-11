@@ -1,0 +1,171 @@
+package kr.ckj.epicro;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+
+import org.json.JSONObject;
+
+/**
+ * 백그라운드 알림 (즉시): 사이트 웹 푸시를 앱이 직접 받음.
+ * 푸시 서버 연결을 계속 붙잡고 있다가 사이트가 보낸 알림이 오면 바로 띄움.
+ * 받는 주소를 사이트에 한 번 등록해 두면 그 뒤로는 로그인 없이도 옴
+ */
+public class PushService extends Service {
+    private static final String CH_WAIT = "push_wait_v1";
+    private static final int NID = 7;
+    private static final long[] BACKOFF = {3_000, 10_000, 30_000, 60_000, 180_000, 300_000};
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private PushClient pc;
+    private boolean connected, stopping;
+    private int fails;
+    private ConnectivityManager.NetworkCallback netCb;
+
+    static void start(Context c) {
+        Intent i = new Intent(c, PushService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+        } catch (Exception ignored) { } // 백그라운드에서 시작이 막히면 다음에 앱을 켤 때
+    }
+
+    static void stop(Context c) { c.stopService(new Intent(c, PushService.class)); }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        Notification n = waitNotification();
+        if (Build.VERSION.SDK_INT >= 34) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
+        else startForeground(NID, n);
+        pc = new PushClient(this);
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm != null && Build.VERSION.SDK_INT >= 24) {
+            netCb = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    main.post(() -> { if (!connected && !stopping) { fails = 0; reconnect(500); } });
+                }
+            };
+            try { cm.registerDefaultNetworkCallback(netCb); } catch (Exception ignored) { }
+        }
+        reconnect(0);
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) { return START_STICKY; }
+
+    @Override
+    public void onDestroy() {
+        stopping = true;
+        main.removeCallbacksAndMessages(null);
+        if (pc != null) pc.close();
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm != null && netCb != null) try { cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
+        super.onDestroy();
+    }
+
+    private void reconnect(long delay) {
+        main.removeCallbacksAndMessages(null);
+        main.postDelayed(() -> new Thread(this::connect).start(), delay);
+    }
+
+    private void retryLater() {
+        connected = false;
+        if (stopping) return;
+        long d = BACKOFF[Math.min(fails++, BACKOFF.length - 1)];
+        reconnect(d);
+    }
+
+    /** 푸시 서버에 붙고, 받는 주소가 바뀌었으면 사이트에 다시 등록 */
+    private void connect() {
+        if (stopping) return;
+        pc.close();
+        try {
+            String vapid = pc.vapid();
+            if (vapid == null) { // 처음 한 번: 사이트에서 서버 키 받기 (로그인 필요)
+                String[] info = pc.get("/api/push");
+                if (!"200".equals(info[0])) { setWait("로그인이 필요합니다 (앱을 열어 주세요)"); retryLater(); return; }
+                vapid = new JSONObject(info[1]).getString("publicKey");
+            }
+            pc.connect(vapid, new PushClient.Listener() {
+                @Override public void onEndpoint(String ep) {
+                    connected = true;
+                    fails = 0;
+                    new Thread(() -> ensureSubscribed(ep)).start();
+                }
+                @Override public void onMessage(String text) { show(text); }
+                @Override public void onError(String error) { main.post(PushService.this::retryLater); }
+            });
+        } catch (Exception e) {
+            main.post(this::retryLater);
+        }
+    }
+
+    private void ensureSubscribed(String ep) {
+        SharedPreferences sp = getSharedPreferences("webpush", MODE_PRIVATE);
+        if (ep.equals(sp.getString("subscribed", null))) { setWait(null); return; }
+        try {
+            JSONObject sub = new JSONObject().put("endpoint", ep).put("p256dh", pc.p256dh()).put("auth", pc.auth())
+                    .put("label", "epicro 앱 (안드로이드)").put("agree", true);
+            String[] r = pc.post("/api/push/subscribe", sub);
+            if (r[0].startsWith("2")) { sp.edit().putString("subscribed", ep).apply(); setWait(null); }
+            else setWait("사이트 등록 실패 (" + r[0] + ") — 앱을 열어 로그인을 확인해 주세요");
+        } catch (Exception e) {
+            setWait("사이트 등록 실패 — 다시 시도합니다");
+        }
+    }
+
+    /** 받은 알림 {"title","body","url"} 띄우기 + 알림 기록 */
+    private void show(String text) {
+        String title = "epicro", body = text;
+        try {
+            JSONObject j = new JSONObject(text);
+            title = j.optString("title", title);
+            body = j.optString("body", text);
+        } catch (Exception ignored) { }
+        new AlertChecker(this).deliverPush(title, body, MainActivity.visible);
+    }
+
+    // ── 고정 알림 ("알림 대기 중") ──
+
+    private Notification waitNotification() { return buildWait(null); }
+
+    private void setWait(String problem) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) nm.notify(NID, buildWait(problem));
+    }
+
+    private Notification buildWait(String problem) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(CH_WAIT, "알림 대기 (고정)", NotificationManager.IMPORTANCE_MIN);
+            ch.setShowBadge(false);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
+            getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        }
+        Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PendingIntent pi = PendingIntent.getActivity(this, 3, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_WAIT) : new Notification.Builder(this);
+        b.setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+                .setContentTitle(problem == null ? "epicro 알림 받는 중" : "epicro 알림: 확인 필요")
+                .setContentText(problem == null ? "사이트 알림을 바로 받습니다" : problem)
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setPriority(Notification.PRIORITY_MIN);
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return b.build();
+    }
+}

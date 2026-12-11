@@ -100,6 +100,8 @@ final class PushClient {
     String p256dh() throws Exception { return WebPushCrypto.b64u(WebPushCrypto.raw(keys().getPublic())); }
     String auth() throws Exception { keys(); return prefs.getString("auth", ""); }
     String endpoint() { return prefs.getString("endpoint", null); }
+    /** 저장된 사이트 서버 키 (없으면 null) */
+    String vapid() { return prefs.getString("vapid", null); }
 
     // ── 푸시 서버 연결 ──
 
@@ -124,13 +126,18 @@ final class PushClient {
 
             @Override public void onMessage(WebSocket s, String text) { handle(s, text); }
 
+            @Override public void onClosed(WebSocket s, int code, String reason) {
+                if (s == ws) fail("푸시 서버가 연결을 닫음 (" + code + ")");
+            }
+
             @Override public void onFailure(WebSocket s, Throwable t, Response r) {
+                if (s != ws) return; // 일부러 닫은 연결
                 fail("푸시 서버 연결 실패: " + t.getMessage() + (r != null ? " (" + r.code() + ")" : ""));
             }
         });
     }
 
-    void close() { if (ws != null) ws.close(1000, null); ws = null; }
+    void close() { WebSocket w = ws; ws = null; if (w != null) w.close(1000, null); }
 
     private void fail(String e) { if (listener != null) listener.onError(e); }
 

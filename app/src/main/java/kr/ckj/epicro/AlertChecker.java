@@ -265,6 +265,37 @@ public class AlertChecker {
         sp.edit().putString("log", trimmed.toString()).putInt("next_id", nid > 10000 ? 100 : nid).apply();
     }
 
+    /** 사이트 웹 푸시로 받은 알림 띄우기 + 기록 (PushService) */
+    void deliverPush(String title, String text, boolean seen) {
+        long now = System.currentTimeMillis();
+        createChannel(ctx);
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        JSONArray log;
+        try { log = new JSONArray(sp.getString("log", "[]")); } catch (Exception e) { log = new JSONArray(); }
+        int nid = sp.getInt("next_id", 100);
+        try {
+            JSONObject o = new JSONObject();
+            o.put("title", title); o.put("text", title.replaceFirst("^epicro\\s*·?\\s*", "").isEmpty() ? text : title.replaceFirst("^epicro\\s*·?\\s*", "") + ": " + text);
+            o.put("when", now); o.put("exact", true); o.put("found", now); o.put("seen", seen);
+            log.put(o);
+        } catch (Exception ignored) { }
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(ctx, CH_ALERTS) : new Notification.Builder(ctx);
+        b.setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setWhen(now).setShowWhen(true)
+                .setContentIntent(openApp(ctx))
+                .setAutoCancel(true)
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setPriority(Notification.PRIORITY_HIGH);
+        if (nm != null) nm.notify(nid++, b.build());
+        JSONArray trimmed = new JSONArray();
+        for (int i = Math.max(0, log.length() - LOG_MAX); i < log.length(); i++) trimmed.put(log.opt(i));
+        sp.edit().putString("log", trimmed.toString()).putInt("next_id", nid > 10000 ? 100 : nid).apply();
+    }
+
     /** "약 12분 전 (14:03)" / "14:00~14:30 사이 (최대 30분 전)" */
     static String describeWhen(long when, boolean exact, long now) {
         SimpleDateFormat hm = new SimpleDateFormat("HH:mm", Locale.KOREA);

@@ -97,6 +97,8 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean remoteOn = false;
     private boolean inBackground = false;
+    /** 화면에 떠 있는지 (이때 온 푸시 알림은 '본 것'으로) */
+    static volatile boolean visible = false;
     private boolean webPaused = false;
     private long bgSince = 0L;
     private static final long STALE_MS = 10_000L; // 이 이상 백그라운드였으면 복귀 시 새로고침
@@ -127,7 +129,8 @@ public class MainActivity extends Activity {
         updater = new Updater(this);
         KeepAliveService.createChannels(this);
         AlertChecker.createChannel(this);
-        AlertJobService.schedule(this);
+        AlertJobService.cancel(this); // 15분 확인은 그만 씀 (사이트 웹 푸시로 즉시 받음)
+        if (AlertChecker.enabled(this)) PushService.start(this);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -335,7 +338,7 @@ public class MainActivity extends Activity {
     /** 앱 켜짐·원격 중: 화면에 떠 있는 실시간 데이터로 비교 (통신 없음) */
     private void checkAlertsFromPage() {
         if (web != null && !webPaused) { web.evaluateJavascript(JS_APP_CSS, null); applyKbdLayout(); applyCji(); }
-        if (web == null || webPaused || !AlertChecker.enabled(this)) return;
+        if (true) return; // 알림은 사이트 웹 푸시로 받음 (PushService). 화면 비교 알림은 겹쳐서 끔
         final boolean seen = !inBackground; // 앱을 보고 있을 때 온 알림은 '본 것'으로
         web.evaluateJavascript(JS_DEVICES, v -> {
             if (v == null || "null".equals(v)) return;
@@ -351,7 +354,6 @@ public class MainActivity extends Activity {
         final AlertChecker ac = new AlertChecker(this);
         long last = getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).getLong("last_check", 0);
         new Thread(() -> {
-            if (System.currentTimeMillis() - last > 5 * 60_000L) ac.run();
             handler.post(() -> {
                 if (isFinishing() || inBackground || alertDialogShown) return;
                 java.util.List<String> lines = ac.logLines(true, true);
@@ -377,13 +379,6 @@ public class MainActivity extends Activity {
                 .setTitle("알림 기록")
                 .setMessage(head + (lines.isEmpty() ? "아직 알림이 없습니다." : android.text.TextUtils.join("\n\n", lines)))
                 .setPositiveButton("닫기", null)
-                .setNeutralButton("지금 확인", (d, w) -> new Thread(() -> {
-                    int n = ac.run();
-                    handler.post(() -> {
-                        Toast.makeText(this, n < 0 ? "확인 실패 (로그인·네트워크 확인)" : n == 0 ? "새 알림 없음" : "새 알림 " + n + "개", Toast.LENGTH_SHORT).show();
-                        if (n > 0) showAlertLog();
-                    });
-                }).start())
                 .setNegativeButton("기록 지우기", (d, w) -> ac.clearLog())
                 .show();
     }
@@ -468,13 +463,12 @@ public class MainActivity extends Activity {
         menu.add(0, 8, 2, "알림 기록");
         menu.add(0, 10, 3, "가로 자판 배치");
         menu.add(0, 9, 7, "백그라운드 알림 끄기");
-        menu.add(0, 11, 8, "웹 푸시 받기 시험 (실험)");
         return true;
     }
 
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
-        menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (15분)");
+        menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (즉시)");
         return true;
     }
 
@@ -491,7 +485,6 @@ public class MainActivity extends Activity {
                 return true;
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;
-            case 11: runPushTest(); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
@@ -506,8 +499,9 @@ public class MainActivity extends Activity {
             case 9: {
                 boolean on = !AlertChecker.enabled(this);
                 getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE).edit().putBoolean("enabled", on).apply();
-                if (on) AlertJobService.schedule(this); else AlertJobService.cancel(this);
-                Toast.makeText(this, on ? "앱 켜짐: 실시간 / 백그라운드: 15분마다 알려드립니다" : "백그라운드 알림을 껐습니다", Toast.LENGTH_SHORT).show();
+                if (on) PushService.start(this);
+                else { PushService.stop(this); unsubscribePush(); }
+                Toast.makeText(this, on ? "사이트 알림을 바로 받습니다" : "백그라운드 알림을 껐습니다", Toast.LENGTH_SHORT).show();
                 invalidateOptionsMenu();
                 return true;
             }
@@ -522,61 +516,16 @@ public class MainActivity extends Activity {
         return super.onOptionsItemSelected(item);
     }
 
-    /**
-     * 실험: 사이트 웹 푸시를 앱이 직접 받는지 확인.
-     * 푸시 서버 주소 받기 → 사이트에 "이 기기 알림 켜기"로 등록 → 사이트 [시험 알림] → 앱에 도착하는지
-     */
-    private void runPushTest() {
-        android.widget.TextView log = new android.widget.TextView(this);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        log.setPadding(pad, pad, pad, pad);
-        log.setTextIsSelectable(true);
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("웹 푸시 받기 시험").setView(log)
-                .setPositiveButton("닫기", null).show();
-        StringBuilder sb = new StringBuilder();
-        java.util.function.Consumer<String> say = line -> runOnUiThread(() -> { sb.append(line).append('\n'); log.setText(sb); });
+    /** 알림 끄면 사이트 목록에서도 이 앱을 뺌 */
+    private void unsubscribePush() {
         new Thread(() -> {
-            PushClient pc = new PushClient(this);
             try {
-                say.accept("1) 사이트 알림 정보 받는 중…");
-                String[] info = pc.get("/api/push");
-                if (!"200".equals(info[0])) { say.accept("   실패 (" + info[0] + "): 로그인 상태를 확인해 주세요"); return; }
-                org.json.JSONObject j = new org.json.JSONObject(info[1]);
-                if (!j.optBoolean("enabled")) { say.accept("   사이트 웹 알림이 꺼져 있습니다"); return; }
-                say.accept("   OK");
-
-                say.accept("2) 푸시 서버에서 받을 주소 받는 중…");
-                java.util.concurrent.CountDownLatch gotEp = new java.util.concurrent.CountDownLatch(1);
-                java.util.concurrent.CountDownLatch gotMsg = new java.util.concurrent.CountDownLatch(1);
-                String[] ep = {null}, msg = {null};
-                pc.connect(j.getString("publicKey"), new PushClient.Listener() {
-                    @Override public void onEndpoint(String e) { ep[0] = e; gotEp.countDown(); }
-                    @Override public void onMessage(String t) { msg[0] = t; gotMsg.countDown(); }
-                    @Override public void onError(String e) { say.accept("   오류: " + e); }
-                });
-                if (!gotEp.await(20, java.util.concurrent.TimeUnit.SECONDS)) { say.accept("   20초 안에 주소를 못 받았습니다"); return; }
-                say.accept("   OK: " + ep[0].replaceAll("^(https://[^/]+/).*", "$1…"));
-
-                say.accept("3) 사이트에 이 앱 알림 등록 중…");
-                org.json.JSONObject sub = new org.json.JSONObject()
-                        .put("endpoint", ep[0]).put("p256dh", pc.p256dh()).put("auth", pc.auth())
-                        .put("label", "epicro 앱 (안드로이드)").put("agree", true);
-                String[] r = pc.post("/api/push/subscribe", sub);
-                if (!r[0].startsWith("2")) { say.accept("   거절됨 (" + r[0] + "): " + r[1]); return; }
-                say.accept("   OK");
-
-                say.accept("4) 사이트 [시험 알림] 보내는 중…");
-                r = pc.post("/api/push/test", null);
-                if (!r[0].startsWith("2")) { say.accept("   실패 (" + r[0] + "): " + r[1]); return; }
-                say.accept("   보냄. 도착 기다리는 중 (최대 30초)…");
-                if (!gotMsg.await(30, java.util.concurrent.TimeUnit.SECONDS)) { say.accept("   30초 안에 도착하지 않았습니다"); return; }
-                say.accept("   ✔ 도착: " + msg[0]);
-                say.accept("\n성공: 앱만으로 사이트 알림을 받을 수 있습니다.");
-            } catch (Exception e) {
-                say.accept("오류: " + e);
-            } finally {
-                pc.close();
-            }
+                android.content.SharedPreferences sp = getSharedPreferences("webpush", MODE_PRIVATE);
+                String ep = sp.getString("subscribed", null);
+                if (ep == null) return;
+                new PushClient(this).post("/api/push/unsubscribe", new org.json.JSONObject().put("endpoint", ep));
+                sp.edit().remove("subscribed").apply();
+            } catch (Exception ignored) { }
         }).start();
     }
 
@@ -593,7 +542,8 @@ public class MainActivity extends Activity {
         boolean wasPaused = webPaused;
         long away = bgSince == 0 ? 0 : SystemClock.elapsedRealtime() - bgSince;
         bgSince = 0;
-        inBackground = false;
+        inBackground = false; visible = true;
+        if (AlertChecker.enabled(this)) PushService.start(this); // 꺼져 있었으면 다시
         handler.removeCallbacks(bgAlert);
         cancelRemoteAlert();
         KeepAliveService.stop(this);
@@ -610,7 +560,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        inBackground = true;
+        inBackground = true; visible = false;
         bgSince = SystemClock.elapsedRealtime();
         CookieManager.getInstance().flush();
         if (remoteOn || webPaused) {
