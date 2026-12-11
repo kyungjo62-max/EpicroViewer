@@ -24,8 +24,9 @@ import org.json.JSONObject;
  * 받는 주소를 사이트에 한 번 등록해 두면 그 뒤로는 로그인 없이도 옴
  */
 public class PushService extends Service {
-    private static final String CH_WAIT = "push_wait_v2"; // 숨김 (알림창에 안 보임)
-    private static final String CH_WAIT_SHOWN = "push_wait_v1"; // 숨김이 안 되는 폰용 (가장 낮은 단계)
+    /** 고정 알림 채널. 안드로이드가 앱이 직접 숨기는 걸 막아서(숨김으로 만들어도 '낮음'으로 올림) 가장 낮은 단계로 두고,
+     *  사용자가 이 항목을 끄게 안내함 (꺼도 연결은 유지) */
+    static final String CH_WAIT = "push_wait_v1";
     private static final int NID_PROBLEM = 8;
     private static final int NID = 7;
     private static final long[] BACKOFF = {3_000, 10_000, 30_000, 60_000, 180_000, 300_000};
@@ -50,11 +51,7 @@ public class PushService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        try {
-            startFg(buildWait(CH_WAIT));
-        } catch (Exception e) { // 숨긴 알림으로 시작이 안 되는 폰이면 가장 낮은 단계로
-            startFg(buildWait(CH_WAIT_SHOWN));
-        }
+        startFg(buildWait(CH_WAIT));
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && Build.VERSION.SDK_INT >= 24) {
             netCb = new ConnectivityManager.NetworkCallback() {
@@ -174,13 +171,10 @@ public class PushService extends Service {
         String problem = null;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = getSystemService(NotificationManager.class);
-            boolean hidden = CH_WAIT.equals(channel);
-            NotificationChannel ch = new NotificationChannel(channel, hidden ? "알림 받기 (숨김)" : "알림 대기 (고정)",
-                    hidden ? NotificationManager.IMPORTANCE_NONE : NotificationManager.IMPORTANCE_MIN);
+            NotificationChannel ch = new NotificationChannel(channel, "알림 대기 (고정)", NotificationManager.IMPORTANCE_MIN);
             ch.setShowBadge(false);
             ch.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
             nm.createNotificationChannel(ch);
-            if (hidden) try { nm.deleteNotificationChannel(CH_WAIT_SHOWN); } catch (Exception ignored) { } // 예전 보이던 것 정리
         }
         Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         PendingIntent pi = PendingIntent.getActivity(this, 3, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

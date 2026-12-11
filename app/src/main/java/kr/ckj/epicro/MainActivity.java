@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         AlertChecker.createChannel(this);
         AlertJobService.cancel(this); // 15분 확인은 그만 씀 (사이트 웹 푸시로 즉시 받음)
         // 알림 받기는 화면이 다 뜬 뒤에 시작 (앱 켜질 때 느려지지 않게)
-        handler.postDelayed(() -> { if (AlertChecker.enabled(this)) PushService.start(this); }, 4000);
+        handler.postDelayed(() -> { if (AlertChecker.enabled(this)) { PushService.start(this); offerHideWait(); } }, 4000);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -464,6 +464,7 @@ public class MainActivity extends Activity {
         menu.add(0, 8, 2, "알림 기록");
         menu.add(0, 10, 3, "가로 자판 배치");
         menu.add(0, 9, 7, "백그라운드 알림 끄기");
+        menu.add(0, 12, 8, "고정 알림 숨기기");
         return true;
     }
 
@@ -486,6 +487,7 @@ public class MainActivity extends Activity {
                 return true;
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;
+            case 12: openWaitChannelSettings(); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
@@ -515,6 +517,32 @@ public class MainActivity extends Activity {
                 return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    /** 고정 알림 숨기기: 처음 한 번, 그 항목 설정 화면을 바로 열어 줌 (앱이 직접 끌 수는 없음) */
+    private void offerHideWait() {
+        if (Build.VERSION.SDK_INT < 26 || isFinishing()) return;
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (p.getBoolean("hide_wait_asked", false)) return;
+        android.app.NotificationChannel ch = getSystemService(android.app.NotificationManager.class).getNotificationChannel(PushService.CH_WAIT);
+        if (ch == null || ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) return; // 이미 꺼 둠
+        p.edit().putBoolean("hide_wait_asked", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("고정 알림 숨기기")
+                .setMessage("알림을 바로 받는 동안 알림창에 \"epicro 알림 받는 중\"이 떠 있습니다.\n\n다음 화면에서 스위치를 끄면 알림창에서 사라집니다. 사이트 알림은 그대로 옵니다.")
+                .setPositiveButton("숨기러 가기", (d, w) -> openWaitChannelSettings())
+                .setNegativeButton("그냥 두기", null)
+                .show();
+    }
+
+    private void openWaitChannelSettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, PushService.CH_WAIT));
+        } catch (Exception e) {
+            Toast.makeText(this, "설정을 열지 못했습니다. 알림을 길게 눌러 꺼 주세요", Toast.LENGTH_LONG).show();
+        }
     }
 
     /** 알림 끄면 사이트 목록에서도 이 앱을 뺌 */
