@@ -46,3 +46,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0' // 웹 푸시 받기 (WebSocket)
+}

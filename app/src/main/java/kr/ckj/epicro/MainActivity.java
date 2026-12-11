@@ -468,6 +468,7 @@ public class MainActivity extends Activity {
         menu.add(0, 8, 2, "알림 기록");
         menu.add(0, 10, 3, "가로 자판 배치");
         menu.add(0, 9, 7, "백그라운드 알림 끄기");
+        menu.add(0, 11, 8, "웹 푸시 받기 시험 (실험)");
         return true;
     }
 
@@ -490,6 +491,7 @@ public class MainActivity extends Activity {
                 return true;
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;
+            case 11: runPushTest(); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
@@ -518,6 +520,64 @@ public class MainActivity extends Activity {
                 return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    /**
+     * 실험: 사이트 웹 푸시를 앱이 직접 받는지 확인.
+     * 푸시 서버 주소 받기 → 사이트에 "이 기기 알림 켜기"로 등록 → 사이트 [시험 알림] → 앱에 도착하는지
+     */
+    private void runPushTest() {
+        android.widget.TextView log = new android.widget.TextView(this);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        log.setPadding(pad, pad, pad, pad);
+        log.setTextIsSelectable(true);
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("웹 푸시 받기 시험").setView(log)
+                .setPositiveButton("닫기", null).show();
+        StringBuilder sb = new StringBuilder();
+        java.util.function.Consumer<String> say = line -> runOnUiThread(() -> { sb.append(line).append('\n'); log.setText(sb); });
+        new Thread(() -> {
+            PushClient pc = new PushClient(this);
+            try {
+                say.accept("1) 사이트 알림 정보 받는 중…");
+                String[] info = pc.get("/api/push");
+                if (!"200".equals(info[0])) { say.accept("   실패 (" + info[0] + "): 로그인 상태를 확인해 주세요"); return; }
+                org.json.JSONObject j = new org.json.JSONObject(info[1]);
+                if (!j.optBoolean("enabled")) { say.accept("   사이트 웹 알림이 꺼져 있습니다"); return; }
+                say.accept("   OK");
+
+                say.accept("2) 푸시 서버에서 받을 주소 받는 중…");
+                java.util.concurrent.CountDownLatch gotEp = new java.util.concurrent.CountDownLatch(1);
+                java.util.concurrent.CountDownLatch gotMsg = new java.util.concurrent.CountDownLatch(1);
+                String[] ep = {null}, msg = {null};
+                pc.connect(j.getString("publicKey"), new PushClient.Listener() {
+                    @Override public void onEndpoint(String e) { ep[0] = e; gotEp.countDown(); }
+                    @Override public void onMessage(String t) { msg[0] = t; gotMsg.countDown(); }
+                    @Override public void onError(String e) { say.accept("   오류: " + e); }
+                });
+                if (!gotEp.await(20, java.util.concurrent.TimeUnit.SECONDS)) { say.accept("   20초 안에 주소를 못 받았습니다"); return; }
+                say.accept("   OK: " + ep[0].replaceAll("^(https://[^/]+/).*", "$1…"));
+
+                say.accept("3) 사이트에 이 앱 알림 등록 중…");
+                org.json.JSONObject sub = new org.json.JSONObject()
+                        .put("endpoint", ep[0]).put("p256dh", pc.p256dh()).put("auth", pc.auth())
+                        .put("label", "epicro 앱 (안드로이드)").put("agree", true);
+                String[] r = pc.post("/api/push/subscribe", sub);
+                if (!r[0].startsWith("2")) { say.accept("   거절됨 (" + r[0] + "): " + r[1]); return; }
+                say.accept("   OK");
+
+                say.accept("4) 사이트 [시험 알림] 보내는 중…");
+                r = pc.post("/api/push/test", null);
+                if (!r[0].startsWith("2")) { say.accept("   실패 (" + r[0] + "): " + r[1]); return; }
+                say.accept("   보냄. 도착 기다리는 중 (최대 30초)…");
+                if (!gotMsg.await(30, java.util.concurrent.TimeUnit.SECONDS)) { say.accept("   30초 안에 도착하지 않았습니다"); return; }
+                say.accept("   ✔ 도착: " + msg[0]);
+                say.accept("\n성공: 앱만으로 사이트 알림을 받을 수 있습니다.");
+            } catch (Exception e) {
+                say.accept("오류: " + e);
+            } finally {
+                pc.close();
+            }
+        }).start();
     }
 
     @Override
