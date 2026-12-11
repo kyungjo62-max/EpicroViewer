@@ -130,7 +130,8 @@ public class MainActivity extends Activity {
         KeepAliveService.createChannels(this);
         AlertChecker.createChannel(this);
         AlertJobService.cancel(this); // 15분 확인은 그만 씀 (사이트 웹 푸시로 즉시 받음)
-        if (AlertChecker.enabled(this)) PushService.start(this);
+        // 알림 받기는 화면이 다 뜬 뒤에 시작 (앱 켜질 때 느려지지 않게)
+        handler.postDelayed(() -> { if (AlertChecker.enabled(this)) PushService.start(this); }, 4000);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -543,7 +544,7 @@ public class MainActivity extends Activity {
         long away = bgSince == 0 ? 0 : SystemClock.elapsedRealtime() - bgSince;
         bgSince = 0;
         inBackground = false; visible = true;
-        if (AlertChecker.enabled(this)) PushService.start(this); // 꺼져 있었으면 다시
+        if (AlertChecker.enabled(this) && wasPaused) handler.postDelayed(() -> PushService.start(this), 3000); // 꺼져 있었으면 다시
         handler.removeCallbacks(bgAlert);
         cancelRemoteAlert();
         KeepAliveService.stop(this);

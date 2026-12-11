@@ -51,7 +51,6 @@ public class PushService extends Service {
         Notification n = waitNotification();
         if (Build.VERSION.SDK_INT >= 34) startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
         else startForeground(NID, n);
-        pc = new PushClient(this);
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && Build.VERSION.SDK_INT >= 24) {
             netCb = new ConnectivityManager.NetworkCallback() {
@@ -71,7 +70,8 @@ public class PushService extends Service {
     public void onDestroy() {
         stopping = true;
         main.removeCallbacksAndMessages(null);
-        if (pc != null) pc.close();
+        PushClient p = pc;
+        if (p != null) new Thread(p::close).start();
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && netCb != null) try { cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         super.onDestroy();
@@ -90,8 +90,9 @@ public class PushService extends Service {
     }
 
     /** 푸시 서버에 붙고, 받는 주소가 바뀌었으면 사이트에 다시 등록 */
-    private void connect() {
+    private synchronized void connect() {
         if (stopping) return;
+        if (pc == null) pc = new PushClient(this); // 무거운 준비(OkHttp)는 화면 스레드 밖에서
         pc.close();
         try {
             String vapid = pc.vapid();
