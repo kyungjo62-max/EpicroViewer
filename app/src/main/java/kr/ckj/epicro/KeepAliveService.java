@@ -87,7 +87,7 @@ public class KeepAliveService extends Service {
         // Android 12+: 기본은 알림을 최대 10초 늦게 띄움 → 즉시 표시
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         String text = !known ? "백그라운드에서 연결 유지 중"
-                : (pane >= 0 ? "창 " + (pane + 1) + " · " : "") + (!war3 ? "War3 없음" : boss ? "보스 소환 중" : "보스 꺼짐"); // 벨트 상태는 버튼 글자로만
+                : (pane >= 0 ? "창 " + (pane + 1) + " · " : "") + (!war3 ? "War3 없음" : boss ? "보스 소환 중" : belt ? "사냥 중 · 벨트 사용" : "매크로 꺼짐"); // 보스 땐 벨트 표시 안 함
         b.setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("원격 조작 중")
                 .setContentText(text)
