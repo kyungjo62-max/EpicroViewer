@@ -157,6 +157,9 @@ public class MainActivity extends Activity {
         }
 
         setupWebView();
+        // 웹 타이머 정지는 앱 전체에 걸림: 알림 받기 서비스로 앱이 살아 있는 채 화면만 새로 열리면
+        // 예전 화면이 멈춰 둔 상태가 남아 사이트가 '불러오는 중'에서 멈춤 → 새 화면은 항상 풀고 시작
+        web.resumeTimers();
 
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState);
@@ -772,8 +775,8 @@ public class MainActivity extends Activity {
     }
 
     private void wakeWeb() {
+        web.resumeTimers(); // 앱 전체 설정이라 이 화면이 멈춘 게 아니어도 풀어 둠
         if (webPaused) {
-            web.resumeTimers();
             web.onResume();
             webPaused = false;
         }
