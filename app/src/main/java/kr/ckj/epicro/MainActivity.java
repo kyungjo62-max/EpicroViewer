@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "epicro";
     private static final String KEY_JOIN = "join_url";
     private static final long REMOTE_POLL_MS = 3_000L;        // 원격 상태 확인 주기
+    private static final long REMOTE_POLL_BG_MS = 5_000L;     // 백그라운드에서 원격 중일 때 (배터리)
     private static final long BG_ALERT_MS = 5 * 60_000L;      // 원격 켜진 채 백그라운드 5분 → 알림
     private static final int ALERT_NOTI_ID = 2;
 
@@ -58,7 +59,7 @@ public class MainActivity extends Activity {
     private static final String JS_APP_CSS = "(function(){if(window.__epicroCss)return window.__epicroCss;var css=\"@media (orientation: landscape) and (max-height: 600px) {.viewer-kbd:not(.game){position:absolute;left:0;right:0;bottom:0;z-index:2;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right));background:none!important;pointer-events:none;}.viewer-kbd:not(.game) .kbd-row button{pointer-events:auto;background:rgba(32,33,38,.55)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}.viewer-kbd:not(.game) .kbd-row button.down{background:rgba(90,94,120,.8)!important;}.viewer-kbd:not(.game) .kbd-row button[aria-pressed=\\\"true\\\"]{background:rgba(74,79,154,.85)!important;}}\";try{var sh=new CSSStyleSheet();sh.replaceSync(css);document.adoptedStyleSheets=document.adoptedStyleSheets.concat([sh]);return window.__epicroCss='adopted';}catch(e){}try{var ss=document.styleSheets;for(var i=0;i<ss.length;i++){try{ss[i].insertRule(css,ss[i].cssRules.length);return window.__epicroCss='insert';}catch(e){}}}catch(e){}try{var st=document.createElement('style');st.textContent=css;(document.head||document.documentElement).appendChild(st);return window.__epicroCss='style';}catch(e){}return 'fail';})()";
 
     /** 가로 자판 배치 (0 전체 폭 · 1 영상 폭 · 2 양옆 분할): 원격 중 0.3초마다 영상 위치에 맞춰 자판 위치 조정 */
-    private static final String JS_KBD_LOOP = "(function(){if(window.__epKbdLoop)return;window.__epKbdLoop=1;var mq=matchMedia('(orientation: landscape) and (max-height: 600px)');function rows(k,f){var r=k.querySelectorAll('.kbd-row');for(var i=0;i<r.length;i++){var c=r[i].children,mid=Math.ceil(c.length/2);for(var j=0;j<c.length;j++)f(c[j],j===mid);}}function clear(k){k.style.left='';k.style.right='';k.style.width='';rows(k,function(e){e.style.marginLeft='';});}setInterval(function(){var k=document.querySelector('.viewer-kbd');if(!k)return;var m=window.__epKbdMode|0;if(m===0||k.hidden||k.classList.contains('game')||!mq.matches){clear(k);return;}var st=document.querySelector('.viewer-stage');if(!st)return;var a=st.parentElement.getBoundingClientRect(),x=a.left+st.offsetLeft,w=st.offsetWidth;if(m===1){k.style.left=x+'px';k.style.right='auto';k.style.width=w+'px';rows(k,function(e){e.style.marginLeft='';});}else{k.style.left='';k.style.right='';k.style.width='';rows(k,function(e,mid){e.style.marginLeft=mid?(w+'px'):'';});}},300);})()";
+    private static final String JS_KBD_LOOP = "(function(){if(window.__epKbdLoop)return;window.__epKbdLoop=1;var mq=matchMedia('(orientation: landscape) and (max-height: 600px)');function rows(k,f){var r=k.querySelectorAll('.kbd-row');for(var i=0;i<r.length;i++){var c=r[i].children,mid=Math.ceil(c.length/2);for(var j=0;j<c.length;j++)f(c[j],j===mid);}}function clear(k){if(!k.__epSig)return;k.__epSig='';k.style.left='';k.style.right='';k.style.width='';rows(k,function(e){e.style.marginLeft='';});}setInterval(function(){var k=document.querySelector('.viewer-kbd');if(!k)return;var m=window.__epKbdMode|0;if(m===0||k.hidden||k.classList.contains('game')||!mq.matches){clear(k);return;}var st=document.querySelector('.viewer-stage');if(!st)return;var a=st.parentElement.getBoundingClientRect(),x=a.left+st.offsetLeft,w=st.offsetWidth,n=k.querySelectorAll('.kbd-row > *').length,sig=m+'|'+x+'|'+w+'|'+n;if(k.__epSig===sig)return;k.__epSig=sig;if(m===1){k.style.left=x+'px';k.style.right='auto';k.style.width=w+'px';rows(k,function(e){e.style.marginLeft='';});}else{k.style.left='';k.style.right='';k.style.width='';rows(k,function(e,mid){e.style.marginLeft=mid?(w+'px'):'';});}},300);})()";
     private static final String[] KBD_LAYOUTS = {"전체 폭 (영상 위에 겹침)", "영상 폭에 맞춤", "양옆 빈 공간으로 나눔"};
 
     private int kbdLayout() { return getSharedPreferences(PREFS, MODE_PRIVATE).getInt("kbd_layout", 0); }
@@ -129,13 +130,13 @@ public class MainActivity extends Activity {
     }
     private boolean webPaused = false;
     private long bgSince = 0L;
-    private static final long STALE_MS = 10_000L; // 이 이상 백그라운드였으면 복귀 시 새로고침
+    private static final long STALE_MS = 60_000L; // 이 이상 백그라운드였으면 복귀 시 새로고침 (짧으면 이어서 씀)
     private Updater updater;
 
     private final Runnable remotePoll = new Runnable() {
         @Override public void run() {
             checkRemote(null);
-            handler.postDelayed(this, REMOTE_POLL_MS);
+            handler.postDelayed(this, inBackground ? REMOTE_POLL_BG_MS : REMOTE_POLL_MS);
         }
     };
 
@@ -421,7 +422,11 @@ public class MainActivity extends Activity {
 
     /** 사이트가 화면을 다시 그려도 앱 스타일·자판이 붙어 있게 (10초마다) */
     private void reapplyPageScripts() {
-        if (web != null && !webPaused) { web.evaluateJavascript(JS_APP_CSS, null); applyKbdLayout(); applyCji(); }
+        if (web == null || webPaused) return;
+        web.evaluateJavascript(JS_APP_CSS, null);
+        applyKbdLayout();
+        // 천지인 스크립트(28KB)는 화면이 새로 그려져 빠졌을 때만 다시 넣음
+        web.evaluateJavascript("!!window.__epCji", v -> { if (!"true".equals(v)) applyCji(); });
     }
 
     /** 앱을 켤 때: 5분 넘게 확인 안 했으면 바로 확인 → 그동안 온(못 본) 알림 띄우기 */
@@ -812,7 +817,9 @@ public class MainActivity extends Activity {
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         checkAlertsOnResume();
         // 원격 꺼진 상태로 일정 시간 이상 쉬다 돌아오면 무조건 새로고침
-        if ((wasPaused || (!remoteOn && away > STALE_MS)) && hasJoinUrl() && pendingRemote == null) web.reload();
+        if (!remoteOn && away > STALE_MS && hasJoinUrl() && pendingRemote == null) web.reload();
+        else if (wasPaused && !remoteOn) // 잠깐 나갔다 옴: 화면은 그대로, 상태만 바로 다시 받음 (사이트 함수)
+            web.evaluateJavascript("try{typeof loadDevices==='function'&&loggedIn&&loadDevices().catch(function(){})}catch(e){}", null);
         // 원격 중 복귀: 백그라운드에서 멈춘 원격 영상 다시 재생 (연결은 그대로)
         if (remoteOn) {
             handler.postDelayed(() -> { if (web != null) web.evaluateJavascript(JS_RESUME_VIDEO, null); }, 300);

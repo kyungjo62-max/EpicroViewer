@@ -106,6 +106,7 @@ public class WidgetProvider extends AppWidgetProvider {
     static void refresh(Context ctx, boolean force) {
         Context c = ctx.getApplicationContext();
         if (!hasWidgets(c)) return;
+        if (!force && MainActivity.visible) return; // 앱 화면을 보는 중: 같은 걸 받으니 건너뜀 (앱에서 나갈 때 한 번 갱신)
         SharedPreferences sp = c.getSharedPreferences("widget", Context.MODE_PRIVATE);
         if (sp.getBoolean("need_login", false)) return; // 로그인 풀림: 앱을 열 때까지 쉼 (헛요청 반복 안 함)
         long now = SystemClock.elapsedRealtime();
