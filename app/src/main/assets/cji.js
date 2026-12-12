@@ -487,21 +487,35 @@
   });
   window.addEventListener('pagehide', releaseEverything);
 
-  // ===== 세로 화면: 영상을 버튼 줄 바로 아래에 붙임 (자판을 열고 닫아도 영상이 같은 자리) =====
-  // 사이트 viewerLayout 은 남는 칸 가운데에 둠 → 세로일 때만 위쪽 정렬로 같은 계산을 함 (가로는 사이트 그대로)
+  // ===== 세로 화면: 영상을 자판을 열었을 때 자리에 고정 (자판을 열고 닫아도 영상이 그대로) =====
+  // 사이트 viewerLayout 은 남는 칸 가운데에 둠 → 자판이 닫혀 있어도 "자판 위 남는 칸" 가운데로 계산 (가로는 사이트 그대로)
   var portrait = window.matchMedia ? window.matchMedia('(orientation: portrait)') : null;
+  var KB_DEFAULT = 244; // 자판을 한 번도 안 열었을 때 쓰는 높이 (사이트 자판 높이쯤)
+  function openKbHeight(v) {
+    var h = 0;
+    v.el.querySelectorAll('.viewer-kbd, .ep-cji').forEach(function (k) {
+      if (!k.hidden && k.offsetParent !== null && getComputedStyle(k).position !== 'absolute') h += k.offsetHeight;
+    });
+    return h;
+  }
+  function savedKb() { try { var n = +localStorage.getItem('epKbH'); return n > 80 && n < 700 ? n : KB_DEFAULT; } catch (e) { return KB_DEFAULT; } }
   function layoutTop(v) {
     var area = v.el.querySelector('.viewer-area'), stage = v.el.querySelector('.viewer-stage'), video = v.el.querySelector('video');
     var aw = area.clientWidth, ah = area.clientHeight;
+    var kb = openKbHeight(v);
+    if (kb > 0) { try { localStorage.setItem('epKbH', String(Math.round(kb))); } catch (e) { } }
+    var full = ah + kb, room = Math.max(60, full - (kb || savedKb())); // 자판 위 남는 칸
     var vw = video.videoWidth || 16, vh = video.videoHeight || 9;
-    var fit = Math.min(aw / vw, ah / vh), bw = vw * fit, bh = vh * fit;
-    v.base = { w: bw, h: bh, left: (aw - bw) / 2, top: 0 };
+    var fit = Math.min(aw / vw, room / vh), bw = vw * fit, bh = vh * fit;
+    var top = Math.max(0, (room - bh) / 2);
+    v.base = { w: bw, h: bh, left: (aw - bw) / 2, top: top };
     var z = v.zoom; z.s = Math.min(4, Math.max(1, z.s));
     var w = bw * z.s, h = bh * z.s;
     if (w <= aw) z.x = (aw - w) / 2 - v.base.left; else z.x = Math.min(-v.base.left, Math.max(aw - w - v.base.left, z.x));
-    if (h <= ah) z.y = 0; else z.y = Math.min(0, Math.max(ah - h, z.y)); // 위에 붙임 (확대 중엔 안쪽만)
+    if (h <= ah) z.y = Math.min(0, ah - top - h); // 확대 안 함: 자리 그대로 (칸이 모자라면 위로만)
+    else z.y = Math.min(-top, Math.max(ah - h - top, z.y));
     stage.style.width = bw + 'px'; stage.style.height = bh + 'px';
-    stage.style.left = v.base.left + 'px'; stage.style.top = '0px';
+    stage.style.left = v.base.left + 'px'; stage.style.top = top + 'px';
     stage.style.transform = 'translate(' + z.x + 'px, ' + z.y + 'px) scale(' + z.s + ')';
     stage.style.setProperty('--inv', String(1 / z.s));
   }
