@@ -135,8 +135,6 @@
     '.ep-rotmenu{position:fixed;z-index:2147483647;display:flex;flex-direction:column;gap:4px;padding:6px;background:#1f2233;border:1px solid #444a66;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.5)}' +
     '.ep-rotmenu button{all:unset;box-sizing:border-box;min-width:110px;padding:10px 14px;border-radius:8px;color:#e8eaf6;font:15px/1.2 system-ui,sans-serif;cursor:pointer}' +
     '.ep-rotmenu button[aria-pressed="true"]{background:#3b3f7a;color:#fff}' +
-    '.ep-autorun textarea{box-sizing:border-box;width:100%;margin:6px 0;padding:8px;border-radius:8px;border:1px solid #444a66;background:#14151a;color:#f0eee9;font:15px/1.4 ui-monospace,monospace;resize:vertical}' +
-    '.ep-auto-btns{display:flex;gap:8px;justify-content:flex-end}' +
     // 가로: 영상은 왼쪽 끝(높이 꽉), 자판은 오른쪽 남는 칸에 겹치지 않게
     '.viewer{--ep-pw:clamp(300px,calc(100vw - 133.34vh),50vw)}' +
     '@media (orientation: landscape) and (max-height: 600px){.viewer.ep-side .viewer-area{margin-right:var(--ep-pw)}' +
@@ -164,7 +162,6 @@
   function pump() {
     if (!queue.length) { busy = false; return; }
     busy = true; var m = queue.shift();
-    if (m.wait) { setTimeout(pump, m.wait); return; } // 단계 사이 쉬는 시간
     try {
       if (!sendRaw(m)) throw new Error('no viewer');
       if (m.k === 'Shift') shiftHeld = !!m.down;
@@ -489,127 +486,11 @@
   });
   window.addEventListener('pagehide', releaseEverything);
 
-  // ===== 로드 후 자동 입력 (원격이 열려 있는 동안: War3 를 다시 켜고 로드가 끝나면 정한 순서대로 입력) =====
-  var AUTO_DEFAULT = '!cmd 1\n!cmd 2\nF1\nCtrl+1\nF8\nCtrl+2';
-  function autoGet() {
-    var on = false, steps = AUTO_DEFAULT;
-    try { on = localStorage.getItem('epAutoOn') === '1'; var t = localStorage.getItem('epAutoSteps'); if (t != null) steps = t; } catch (e) { }
-    return { on: on, steps: steps };
-  }
-  var KEY_ALIAS = { esc: 'Escape', escape: 'Escape', enter: 'Enter', tab: 'Tab', space: ' ', del: 'Delete', delete: 'Delete' };
-  /** 한 줄 → 키 조합 (Ctrl+1 · F1 · Esc · a) 이면 그 키, 아니면 null (= 채팅으로 보낼 글) */
-  function parseKey(line) {
-    var parts = line.split('+').map(function (x) { return x.trim(); });
-    if (!parts.length || parts.some(function (x) { return !x; })) return null;
-    var mods = [], last = parts.pop().toLowerCase(), k = null;
-    for (var i = 0; i < parts.length; i++) {
-      var m = parts[i].toLowerCase();
-      if (m === 'ctrl' || m === 'control') mods.push('Control');
-      else if (m === 'alt') mods.push('Alt');
-      else if (m === 'shift') mods.push('Shift');
-      else return null;
-    }
-    if (/^f([1-9]|1[0-2])$/.test(last)) k = last.toUpperCase();
-    else if (KEY_ALIAS[last]) k = KEY_ALIAS[last];
-    else if (/^[a-z0-9]$/.test(last)) k = last;
-    return k ? { mods: mods, k: k } : null;
-  }
-  /** 정한 순서대로 PC 로 보냄. 채팅 = Enter → 글 → Enter, 키 = (Ctrl 등 누른 채) 한 번 */
-  function runAuto(steps) {
-    var v = viewer();
-    if (!v || !v.control) { toast('PC 가 조작을 허용하지 않아 자동 입력을 못 했습니다.'); return false; }
-    var lines = String(steps || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-    if (!lines.length) return false;
-    lines.forEach(function (line) {
-      var key = parseKey(line);
-      if (key) {
-        key.mods.forEach(function (m) { enqueue({ t: 'key', k: m, down: true }); });
-        enqueue({ t: 'key', k: key.k, down: true }); enqueue({ t: 'key', k: key.k, down: false });
-        key.mods.slice().reverse().forEach(function (m) { enqueue({ t: 'key', k: m, down: false }); });
-        enqueue({ wait: 300 });
-      } else {
-        tap('Enter', false); enqueue({ wait: 250 });
-        sendText(line, false); enqueue({ wait: 150 });
-        tap('Enter', false); enqueue({ wait: 600 }); // 명령이 처리될 틈
-      }
-    });
-    return true;
-  }
-  /** 지금 이 원격 창이 보는 War3 창의 상태 (사이트가 받은 값) */
-  function paneStatus(v) {
-    try {
-      var k = String(v.key || '').split(':'), d = devices.get(k[0]);
-      var panes = d && d.live && d.live.status && d.live.status.panes || [];
-      for (var i = 0; i < panes.length; i++) if (String(panes[i].index) === k[1]) return panes[i];
-    } catch (e) { }
-    return null;
-  }
-  /** 로드 끝남 = War3 연결 + 캐릭터 레벨이 잡힘 (로드 전엔 없음) */
-  function loaded(p) { return !!(p && p.connected && p.heroStats && p.heroStats.level > 1); }
-  /** 0.5초마다: 로드 안 된 상태를 본 뒤 로드가 끝나면 5초 기다렸다가 한 번 실행 */
-  function watchAuto(v) {
-    var a = v.__epAuto || (v.__epAuto = { seenOff: false, since: 0, done: false });
-    var p = paneStatus(v), isLoaded = loaded(p);
-    if (!isLoaded) { a.seenOff = true; a.since = 0; a.done = false; return; }
-    if (!a.seenOff || a.done) return; // 원격을 열 때 이미 로드돼 있던 판은 건드리지 않음
-    var cfg = autoGet();
-    if (!cfg.on) return;
-    if (!a.since) { a.since = Date.now(); toast('로드 끝남 · 5초 뒤 자동 입력'); return; }
-    if (Date.now() - a.since < 5000) return; // 게임이 자리 잡을 틈
-    a.done = true;
-    if (runAuto(cfg.steps)) toast('자동 입력을 보냈습니다');
-  }
-
-  function ensureAutoMenu(viewerEl) {
-    var menu = viewerEl.querySelector('.viewer-menu'), v = viewer();
-    if (!menu) return;
-    var item = menu.querySelector('.ep-auto-item');
-    if (!item) {
-      item = document.createElement('button');
-      item.type = 'button'; item.className = 'ep-auto-item'; item.textContent = '로드 후 자동 입력';
-      menu.appendChild(item);
-      item.addEventListener('click', function (e) { e.stopPropagation(); menu.hidden = true; openAutoDialog(viewerEl); });
-    }
-    item.hidden = !(v && v.control);
-  }
-  function openAutoDialog(viewerEl) {
-    var d = viewerEl.querySelector('.ep-autorun');
-    if (!d) {
-      d = document.createElement('div');
-      d.className = 'viewer-dialog ep-autorun';
-      d.innerHTML = '<div class="viewer-dialog-box" role="dialog" aria-label="로드 후 자동 입력">' +
-        '<div class="viewer-dialog-head"><b>로드 후 자동 입력</b><button type="button" class="viewer-dialog-close" aria-label="닫기">×</button></div>' +
-        '<label><input type="checkbox" name="epAutoOn"> 로드가 끝나면 자동으로 입력</label>' +
-        '<textarea name="epAutoSteps" rows="7" spellcheck="false" autocomplete="off"></textarea>' +
-        '<p class="viewer-dialog-desc">한 줄에 하나씩 위에서부터 보냅니다. 키는 F1 · Ctrl+1 · Esc 처럼, 그 밖의 줄은 채팅(Enter → 글 → Enter)으로 보냅니다. 원격이 열려 있는 동안 War3 를 (다시) 켜고 로드가 끝나면 5초 뒤 한 번 실행합니다.</p>' +
-        '<div class="ep-auto-btns"><button type="button" class="macro-toggle ep-auto-run">지금 실행</button><button type="button" class="macro-toggle ep-auto-save">저장</button></div>' +
-        '</div>';
-      viewerEl.appendChild(d);
-      d.addEventListener('click', function (e) { if (e.target === d || e.target.closest('.viewer-dialog-close')) d.hidden = true; });
-      d.querySelector('.ep-auto-save').addEventListener('click', function () {
-        try {
-          localStorage.setItem('epAutoOn', d.querySelector('[name="epAutoOn"]').checked ? '1' : '0');
-          localStorage.setItem('epAutoSteps', d.querySelector('[name="epAutoSteps"]').value);
-        } catch (e) { }
-        d.hidden = true; toast('저장했습니다');
-      });
-      d.querySelector('.ep-auto-run').addEventListener('click', function () {
-        d.hidden = true;
-        if (runAuto(d.querySelector('[name="epAutoSteps"]').value)) toast('자동 입력을 보냈습니다');
-      });
-    }
-    var cfg = autoGet();
-    d.querySelector('[name="epAutoOn"]').checked = cfg.on;
-    d.querySelector('[name="epAutoSteps"]').value = cfg.steps;
-    d.hidden = false;
-  }
-
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
     var el = document.querySelector('.viewer');
     if (!el) return;
-    ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureAutoMenu(el); watchSiteKb(el);
-    try { var vv = viewer(); if (vv) watchAuto(vv); } catch (e) { }
+    ensurePanel(el); ensureButton(el); ensureOrientButton(el); watchSiteKb(el);
     // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
     var site = el.querySelector('.viewer-kbd');
     if (site && !site.hidden && panel && !panel.hidden) closePanel(el);
