@@ -504,22 +504,19 @@ public class MainActivity extends Activity {
         return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
     }
 
-    /** 배터리 "제한 없음" 안내 (원격 중 백그라운드 통신·알림이 끊기지 않게). 처음 한 번만 자동으로 물음.
-     *  권한으로 바로 요청하지 않고(Play 프로텍트가 의심하는 권한) 앱 정보 화면을 열어 직접 고르게 함 */
+    /** 배터리 최적화 제외 요청 (원격 중 백그라운드 통신·알림이 끊기지 않게). 처음 한 번만 자동으로 물음, 메뉴에서는 언제든 */
     private void askBatteryExemption(boolean fromMenu) {
         if (batteryUnrestricted()) {
-            if (fromMenu) Toast.makeText(this, "이미 배터리 제한 없음입니다", Toast.LENGTH_SHORT).show();
+            if (fromMenu) Toast.makeText(this, "이미 배터리 최적화에서 제외되어 있습니다", Toast.LENGTH_SHORT).show();
             return;
         }
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!fromMenu && p.getBoolean("battery_asked", false)) return;
         p.edit().putBoolean("battery_asked", true).apply();
-        new AlertDialog.Builder(this)
-                .setTitle("배터리 제한 풀기")
-                .setMessage("원격·알림이 백그라운드에서 끊기지 않게 하려면 앱 정보 화면에서\n배터리 → \"제한 없음\"을 골라 주세요.")
-                .setPositiveButton("설정 열기", (d, w) -> openBatterySettings())
-                .setNegativeButton("나중에", null)
-                .show();
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) { openBatterySettings(); }
     }
 
     private void openBatterySettings() {
@@ -628,7 +625,7 @@ public class MainActivity extends Activity {
         menu.add(1, 9, 12, "백그라운드 알림 끄기");
         menu.add(1, 12, 13, "고정 알림 숨기기");
         menu.add(2, 10, 20, "가로 자판 배치");
-        menu.add(3, 7, 30, "배터리 설정");
+        menu.add(3, 7, 30, "배터리 최적화 제외 설정");
         menu.add(3, 6, 31, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
         menu.add(4, 4, 40, "다시 로그인 (키 링크)");
         menu.add(4, 5, 41, "로그아웃 (쿠키 삭제)");
@@ -639,7 +636,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (즉시)");
-        menu.findItem(7).setTitle(batteryUnrestricted() ? "배터리 설정 (제한 없음 ✓)" : "배터리 설정 (제한 풀기 필요)");
+        menu.findItem(7).setTitle(batteryUnrestricted() ? "배터리 최적화 제외 (설정됨 ✓)" : "배터리 최적화 제외 설정");
         return true;
     }
 
@@ -685,8 +682,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             case 7:
-                if (batteryUnrestricted()) openBatterySettings(); // 이미 풀려 있어도 확인·변경할 수 있게 바로 엶
-                else askBatteryExemption(true);
+                askBatteryExemption(true);
                 return true;
         }
         return super.onOptionsItemSelected(item);
