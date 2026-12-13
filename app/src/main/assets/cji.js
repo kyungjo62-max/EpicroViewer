@@ -596,6 +596,24 @@
     wrapped.__ep = 1;
     try { window.viewerSendQuality = wrapped; } catch (e) { }
   }
+  // 망 종류: 웹 화면(navigator.connection)이 알려 주는 와이파이/모바일. 왔다갔다 하면 모바일 10초 · 와이파이 30초 그대로일 때 적용
+  var net = { applied: null, pending: null, since: 0, told: '' };
+  function rawNet() {
+    try { var c = navigator.connection; if (!c || !c.type) return null; return c.type === 'cellular' ? 'cell' : 'wifi'; } catch (e) { return null; }
+  }
+  function updateNet() {
+    var r = rawNet();
+    if (r && net.told !== (navigator.connection.type || '')) { net.told = navigator.connection.type || ''; try { console.log('__ep:net:' + net.told); } catch (e) { } }
+    if (!r) return;
+    if (net.applied === null) { net.applied = r; window.__epNet = r; return; }
+    if (r === net.applied) { net.pending = null; return; }
+    if (net.pending !== r) { net.pending = r; net.since = Date.now(); return; }
+    if (Date.now() - net.since >= (r === 'cell' ? 10000 : 30000)) { net.applied = r; net.pending = null; window.__epNet = r; try { window.__epQ(); } catch (e) { } }
+  }
+  setInterval(updateNet, 1000);
+  try { if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', updateNet); } catch (e) { }
+  updateNet();
+
   /** 상태가 바뀌었으면 다시 보냄 (앱이 망·백그라운드가 바뀔 때 부름, 0.5초 고리에서도 확인) */
   window.__epQ = function () {
     patchQuality();

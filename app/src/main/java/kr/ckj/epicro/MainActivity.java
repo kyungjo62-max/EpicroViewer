@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -67,40 +66,10 @@ public class MainActivity extends Activity {
 
     /** 천지인 자판 스크립트 (assets/cji.js) */
     private String cjiScript;
-    // ---- 원격 화질 자동 조절: 모바일 데이터면 일반화질까지, 백그라운드면 저화질 (cji.js 가 사이트에 보냄) ----
-    private boolean onCell = false;          // 화질에 쓰는 값 (안정된 뒤에만 바뀜)
-    private Boolean netFirst = null;         // 처음 받은 망은 바로 적용
-    private boolean pendingCell = false;
-    private ConnectivityManager.NetworkCallback qualityNetCb;
-    // 와이파이가 불안정해 모바일↔와이파이가 왔다갔다 해도 화질이 계속 바뀌지 않게: 모바일은 10초, 와이파이는 30초 그대로일 때 적용
-    private static final long CELL_STABLE_MS = 10_000L, WIFI_STABLE_MS = 30_000L;
-    private final Runnable applyNet = () -> { if (onCell != pendingCell) { onCell = pendingCell; pushQualityState(); } };
-
+    // ---- 원격 화질 자동 조절: 백그라운드면 저화질 (망 종류는 웹 화면이 직접 봄, cji.js) ----
     private void pushQualityState() {
         if (web == null) return;
-        web.evaluateJavascript("window.__epNet='" + (onCell ? "cell" : "wifi") + "';window.__epBg=" + inBackground
-                + ";try{window.__epQ&&window.__epQ()}catch(e){}", null);
-    }
-
-    private void watchNetwork() {
-        if (qualityNetCb != null) return; // 웹 화면을 다시 만들어도 한 번만 등록
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-        if (cm == null || Build.VERSION.SDK_INT < 24) return;
-        qualityNetCb = new ConnectivityManager.NetworkCallback() {
-            @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
-                // 돈 드는 망 = 휴대폰 통신망(LTE/5G) 또는 요금이 나가는 와이파이(다른 폰 핫스팟·와이파이 에그 등)
-                boolean cell = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
-                        || !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
-                handler.post(() -> {
-                    if (netFirst == null) { netFirst = cell; pendingCell = cell; onCell = cell; pushQualityState(); return; }
-                    if (cell == pendingCell) return;
-                    pendingCell = cell;
-                    handler.removeCallbacks(applyNet);
-                    if (cell != onCell) handler.postDelayed(applyNet, cell ? CELL_STABLE_MS : WIFI_STABLE_MS);
-                });
-            }
-        };
-        try { cm.registerDefaultNetworkCallback(qualityNetCb); } catch (Exception ignored) { qualityNetCb = null; }
+        web.evaluateJavascript("window.__epBg=" + inBackground + ";try{window.__epQ&&window.__epQ()}catch(e){}", null);
     }
 
     private void applyCji() {
@@ -229,7 +198,6 @@ public class MainActivity extends Activity {
     private void setupWebView() {
         web = new WebView(this);
         setContentView(web);
-        watchNetwork();
         // 화면이 안 보여도 웹 엔진 우선순위를 낮추지 않음 (백그라운드에서 얼려지거나 종료되어 원격 끊김 방지)
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
 
@@ -254,6 +222,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onConsoleMessage(android.webkit.ConsoleMessage cm) {
                 String msg = cm != null ? cm.message() : null;
+                if (msg != null && msg.startsWith("__ep:net:")) { android.util.Log.i("epicro", "web net " + msg.substring(9)); return true; }
                 if (msg != null && msg.startsWith("__ep:orient:")) {
                     String m = msg.substring(12);
                     if ("auto".equals(m) || "port".equals(m) || "land".equals(m)) {
@@ -972,10 +941,6 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (qualityNetCb != null) { // 망 감시를 먼저 끊고 남은 작업을 지움 (닫힌 웹 화면에 화질 명령이 가지 않게)
-            try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(qualityNetCb); } catch (Exception ignored) { }
-            qualityNetCb = null;
-        }
         handler.removeCallbacksAndMessages(null);
         applyRemoteTuning(false);
         KeepAliveService.stop(this);
