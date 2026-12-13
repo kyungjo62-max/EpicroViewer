@@ -603,7 +603,6 @@ public class MainActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(0, 1, 0, "새로고침").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        menu.add(0, 2, 1, "상태 화면");
         menu.add(0, 4, 3, "다시 로그인 (키 링크)");
         menu.add(0, 5, 4, "로그아웃 (쿠키 삭제)");
         menu.add(0, 6, 5, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
@@ -626,7 +625,6 @@ public class MainActivity extends Activity {
     public boolean onOptionsItemSelected(MenuItem item) {
         switch (item.getItemId()) {
             case 1: web.reload(); return true;
-            case 2: web.loadUrl(STATUS_URL); return true;
             case 4: askJoinUrl(); return true;
             case 5:
                 Toast.makeText(this, "로그아웃 중…", Toast.LENGTH_SHORT).show();
