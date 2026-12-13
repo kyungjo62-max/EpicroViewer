@@ -47,7 +47,6 @@ jobs:
             sleep 8
             adb exec-out screencap -p > widget.png || true
             echo "===== PNG BEGIN ====="; base64 -w 1500 widget.png | sed 's/^/B64:/'; echo "===== PNG END ====="
-            adb shell input keyevent 4; sleep 1; adb shell am start -n kr.ckj.epicro/.MainActivity; sleep 3; adb shell input keyevent 4; sleep 1
             adb shell input keyevent 82; sleep 2
             adb exec-out screencap -p > menu.png || true
             echo "===== MENU PNG ====="; base64 -w 1500 menu.png | sed 's/^/M64:/'
