@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -66,6 +67,31 @@ public class MainActivity extends Activity {
 
     /** 천지인 자판 스크립트 (assets/cji.js) */
     private String cjiScript;
+    // ---- 원격 화질 자동 조절: 모바일 데이터면 일반화질까지, 백그라운드면 저화질 (cji.js 가 사이트에 보냄) ----
+    private volatile boolean onCell = false;
+    private ConnectivityManager.NetworkCallback qualityNetCb;
+
+    private void pushQualityState() {
+        if (web == null) return;
+        web.evaluateJavascript("window.__epNet='" + (onCell ? "cell" : "wifi") + "';window.__epBg=" + inBackground
+                + ";try{window.__epQ&&window.__epQ()}catch(e){}", null);
+    }
+
+    private void watchNetwork() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm == null || Build.VERSION.SDK_INT < 24) return;
+        qualityNetCb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
+                boolean cell = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
+                        && !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+                if (cell == onCell) return;
+                onCell = cell;
+                handler.post(MainActivity.this::pushQualityState);
+            }
+        };
+        try { cm.registerDefaultNetworkCallback(qualityNetCb); } catch (Exception ignored) { qualityNetCb = null; }
+    }
+
     private void applyCji() {
         if (web == null) return;
         if (cjiScript == null) {
@@ -77,6 +103,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) { cjiScript = ""; }
         }
         if (!cjiScript.isEmpty()) web.evaluateJavascript(cjiScript, null);
+        pushQualityState();
     }
 
     private void applyKbdLayout() {
@@ -191,6 +218,7 @@ public class MainActivity extends Activity {
     private void setupWebView() {
         web = new WebView(this);
         setContentView(web);
+        watchNetwork();
         // 화면이 안 보여도 웹 엔진 우선순위를 낮추지 않음 (백그라운드에서 얼려지거나 종료되어 원격 끊김 방지)
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
 
@@ -820,6 +848,7 @@ public class MainActivity extends Activity {
         if (!remoteOn && away > STALE_MS && hasJoinUrl() && pendingRemote == null) web.reload();
         else if (wasPaused && !remoteOn) // 잠깐 나갔다 옴: 화면은 그대로, 상태만 바로 다시 받음 (사이트 함수)
             web.evaluateJavascript("try{typeof loadDevices==='function'&&loggedIn&&loadDevices().catch(function(){})}catch(e){}", null);
+        pushQualityState(); // 돌아오면 원래 화질
         // 원격 중 복귀: 백그라운드에서 멈춘 원격 영상 다시 재생 (연결은 그대로)
         if (remoteOn) {
             handler.postDelayed(() -> { if (web != null) web.evaluateJavascript(JS_RESUME_VIDEO, null); }, 300);
@@ -864,6 +893,7 @@ public class MainActivity extends Activity {
     /** 원격 켜짐: 연결 유지 서비스 + 5분 뒤 알림 */
     private void enterBackgroundRemote() {
         wakeWeb();
+        pushQualityState(); // 안 보는 동안 저화질
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         KeepAliveService.start(this);
         lastMacroState = null;
@@ -915,6 +945,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (qualityNetCb != null) {
+            try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(qualityNetCb); } catch (Exception ignored) { }
+            qualityNetCb = null;
+        }
         applyRemoteTuning(false);
         KeepAliveService.stop(this);
         if (current.get() == this) current = new java.lang.ref.WeakReference<>(null);

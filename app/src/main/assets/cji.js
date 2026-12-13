@@ -531,11 +531,50 @@
   }
   patchLayout();
 
+  // ===== 화질 자동 조절 (앱이 __epNet·__epBg 를 알려 줌) =====
+  // 백그라운드(원격 켠 채 홈으로) = 저화질 30fps, 모바일 데이터 = 일반화질까지만. 고른 화질(사이트 저장값)은 그대로 두고 보내는 값만 바꿈
+  var Q_RANK = { low: 0, normal: 1, high: 2, best: 3 };
+  function wantedQuality(v) {
+    var q = v.quality || 'normal', fps = v.fps60 ? 60 : 30;
+    if (window.__epBg === true) return { q: 'low', fps: 30, why: 'bg' };
+    if (window.__epNet === 'cell' && (Q_RANK[q] | 0) > Q_RANK.normal) return { q: 'normal', fps: fps, why: 'cell' };
+    return { q: q, fps: fps, why: '' };
+  }
+  function patchQuality() {
+    if (typeof window.viewerSendQuality !== 'function' || window.viewerSendQuality.__ep) return;
+    var orig = window.viewerSendQuality;
+    var wrapped = function (v) {
+      try {
+        var w = wantedQuality(v);
+        if (w.why && v && v.channel && v.channel.readyState === 'open') {
+          v.channel.send(JSON.stringify({ t: 'quality', q: w.q, fps: w.fps }));
+          v.__epQSent = w.q + '|' + w.fps;
+          if (w.why === 'cell' && !v.__epCellTold) { v.__epCellTold = true; toast('모바일 데이터라 일반화질로 받습니다 (와이파이면 원래 화질)'); }
+          return;
+        }
+      } catch (e) { }
+      if (v) v.__epQSent = (v.quality || 'normal') + '|' + (v.fps60 ? 60 : 30);
+      return orig.apply(this, arguments);
+    };
+    wrapped.__ep = 1;
+    try { window.viewerSendQuality = wrapped; } catch (e) { }
+  }
+  /** 상태가 바뀌었으면 다시 보냄 (앱이 망·백그라운드가 바뀔 때 부름, 0.5초 고리에서도 확인) */
+  window.__epQ = function () {
+    patchQuality();
+    var v = viewer();
+    if (!v || !v.channel || v.channel.readyState !== 'open' || typeof window.viewerSendQuality !== 'function') return;
+    var w = wantedQuality(v), key = w.q + '|' + w.fps;
+    if (v.__epQSent !== key) window.viewerSendQuality(v);
+  };
+  patchQuality();
+
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
     var el = document.querySelector('.viewer');
     if (!el) return;
     patchLayout(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); watchSiteKb(el);
+    try { window.__epQ(); } catch (e) { }
     // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
     var site = el.querySelector('.viewer-kbd');
     if (site && !site.hidden && panel && !panel.hidden) closePanel(el);
