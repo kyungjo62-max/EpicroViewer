@@ -536,12 +536,16 @@
   // 백그라운드(원격 켠 채 홈으로) = 저화질 30fps, 모바일 데이터 = [화질] 창의 "모바일 데이터일 때" 값 (처음엔 일반화질).
   // 사이트에 저장된 화질(와이파이)은 그대로 두고 PC 로 보내는 값만 바꿈
   var Q_NAME = { same: '와이파이와 같게', best: '최고화질', high: '고화질', normal: '일반화질', low: '저화질' };
+  function cellFps60() { try { return localStorage.getItem('epCellFps60') === '1'; } catch (e) { return false; } }
   function cellQuality() { try { var q = localStorage.getItem('epCellQuality'); return Q_NAME[q] ? q : 'normal'; } catch (e) { return 'normal'; } }
   function wantedQuality(v) {
     var q = v.quality || 'normal', fps = v.fps60 ? 60 : 30;
     if (window.__epBg === true) return { q: 'low', fps: 30, why: 'bg' };
-    var cq = cellQuality();
-    if (window.__epNet === 'cell' && cq !== 'same' && cq !== q) return { q: cq, fps: fps, why: 'cell' };
+    if (window.__epNet === 'cell') {
+      var cq = cellQuality(), cf = cellFps60() ? 60 : 30;
+      var mq = cq === 'same' ? q : cq;
+      if (mq !== q || cf !== fps) return { q: mq, fps: cf, why: 'cell' };
+    }
     return { q: q, fps: fps, why: '' };
   }
   /** [⋯] → [화질] 창: 맨 위에 "와이파이", 아래에 "모바일 데이터일 때" 칸을 붙임 */
@@ -558,17 +562,21 @@
       ['same', 'best', 'high', 'normal', 'low'].forEach(function (q) {
         html += '<label><input type="radio" name="epCellQ" value="' + q + '"> ' + Q_NAME[q] + '</label>';
       });
+      html += '<label><input type="checkbox" name="epCellFps60"> 60fps</label>';
       sec.innerHTML = html;
       var desc = box.querySelector('.viewer-dialog-desc');
       box.insertBefore(sec, desc || null);
       sec.addEventListener('change', function (e) {
-        if (e.target.name !== 'epCellQ') return;
-        try { localStorage.setItem('epCellQuality', e.target.value); } catch (er) { }
+        if (e.target.name === 'epCellQ') { try { localStorage.setItem('epCellQuality', e.target.value); } catch (er) { } }
+        else if (e.target.name === 'epCellFps60') { try { localStorage.setItem('epCellFps60', e.target.checked ? '1' : '0'); } catch (er) { } }
+        else return;
         window.__epQ();
       });
     }
     var cq = cellQuality();
     sec.querySelectorAll('input[name="epCellQ"]').forEach(function (r) { if (r.checked !== (r.value === cq)) r.checked = r.value === cq; });
+    var f60 = sec.querySelector('input[name="epCellFps60"]'), cf = cellFps60();
+    if (f60 && f60.checked !== cf) f60.checked = cf;
   }
   function patchQuality() {
     if (typeof window.viewerSendQuality !== 'function' || window.viewerSendQuality.__ep) return;
@@ -579,7 +587,7 @@
         if (w.why && v && v.channel && v.channel.readyState === 'open') {
           v.channel.send(JSON.stringify({ t: 'quality', q: w.q, fps: w.fps }));
           v.__epQSent = w.q + '|' + w.fps;
-          if (w.why === 'cell' && !v.__epCellTold) { v.__epCellTold = true; toast('모바일 데이터: ' + Q_NAME[w.q] + ' ([⋯] → 화질에서 바꿈)'); }
+          if (w.why === 'cell' && !v.__epCellTold) { v.__epCellTold = true; toast('모바일 데이터: ' + Q_NAME[w.q] + ' ' + w.fps + 'fps ([⋯] → 화질에서 바꿈)'); }
           return;
         }
       } catch (e) { }
