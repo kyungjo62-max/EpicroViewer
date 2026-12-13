@@ -222,7 +222,7 @@ public class MainActivity extends Activity {
 
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         handler.postDelayed(pageAlertTask, PAGE_ALERT_MS);
-        if (savedInstanceState == null) { updater.check(false); askBatteryExemption(); }
+        if (savedInstanceState == null) { updater.check(false); askBatteryExemption(false); }
         handleIntent(getIntent());
     }
 
@@ -498,18 +498,37 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** 배터리 최적화 제외 요청 (원격 중 백그라운드 통신이 제한되지 않게). 한 번 거절하면 다시 묻지 않음 */
-    private void askBatteryExemption() {
-        if (Build.VERSION.SDK_INT < 23) return;
+    private boolean batteryUnrestricted() {
+        if (Build.VERSION.SDK_INT < 23) return true;
         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-        if (pm == null || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** 배터리 "제한 없음" 안내 (원격 중 백그라운드 통신·알림이 끊기지 않게). 처음 한 번만 자동으로 물음.
+     *  권한으로 바로 요청하지 않고(Play 프로텍트가 의심하는 권한) 앱 정보 화면을 열어 직접 고르게 함 */
+    private void askBatteryExemption(boolean fromMenu) {
+        if (batteryUnrestricted()) {
+            if (fromMenu) Toast.makeText(this, "이미 배터리 제한 없음입니다", Toast.LENGTH_SHORT).show();
+            return;
+        }
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (p.getBoolean("battery_asked", false)) return;
+        if (!fromMenu && p.getBoolean("battery_asked", false)) return;
         p.edit().putBoolean("battery_asked", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("배터리 제한 풀기")
+                .setMessage("원격·알림이 백그라운드에서 끊기지 않게 하려면 앱 정보 화면에서\n배터리 → \"제한 없음\"을 골라 주세요.")
+                .setPositiveButton("설정 열기", (d, w) -> openBatterySettings())
+                .setNegativeButton("나중에", null)
+                .show();
+    }
+
+    private void openBatterySettings() {
         try {
-            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:" + getPackageName())));
-        } catch (Exception ignored) { }
+        } catch (Exception e) {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); } catch (Exception ignored) { }
+        }
     }
 
     /** 원격 상태 확인. 바뀌면 백그라운드 처리도 맞춰 바꿈 */
@@ -603,21 +622,24 @@ public class MainActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(0, 1, 0, "새로고침").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        menu.add(0, 4, 3, "다시 로그인 (키 링크)");
-        menu.add(0, 5, 4, "로그아웃 (쿠키 삭제)");
-        menu.add(0, 6, 5, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
-        menu.add(0, 7, 6, "배터리 최적화 제외 설정");
-        menu.add(0, 8, 2, "알림 기록");
-        menu.add(0, 10, 3, "가로 자판 배치");
-        menu.add(0, 9, 7, "백그라운드 알림 끄기");
-        menu.add(0, 12, 8, "고정 알림 숨기기");
-        menu.add(0, 13, 7, "받을 알림 종류");
+        // 묶음별로 (사이에 구분선): 알림 · 원격 · 앱 · 계정
+        menu.add(1, 8, 10, "알림 기록");
+        menu.add(1, 13, 11, "받을 알림 종류");
+        menu.add(1, 9, 12, "백그라운드 알림 끄기");
+        menu.add(1, 12, 13, "고정 알림 숨기기");
+        menu.add(2, 10, 20, "가로 자판 배치");
+        menu.add(3, 7, 30, "배터리 설정");
+        menu.add(3, 6, 31, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
+        menu.add(4, 4, 40, "다시 로그인 (키 링크)");
+        menu.add(4, 5, 41, "로그아웃 (쿠키 삭제)");
+        if (Build.VERSION.SDK_INT >= 28) menu.setGroupDividerEnabled(true);
         return true;
     }
 
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (즉시)");
+        menu.findItem(7).setTitle(batteryUnrestricted() ? "배터리 설정 (제한 없음 ✓)" : "배터리 설정 (제한 풀기 필요)");
         return true;
     }
 
@@ -663,11 +685,8 @@ public class MainActivity extends Activity {
                 return true;
             }
             case 7:
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("battery_asked", false).apply();
-                askBatteryExemption();
-                if (Build.VERSION.SDK_INT >= 23 && ((android.os.PowerManager) getSystemService(POWER_SERVICE))
-                        .isIgnoringBatteryOptimizations(getPackageName()))
-                    Toast.makeText(this, "이미 배터리 최적화에서 제외되어 있습니다", Toast.LENGTH_SHORT).show();
+                if (batteryUnrestricted()) openBatterySettings(); // 이미 풀려 있어도 확인·변경할 수 있게 바로 엶
+                else askBatteryExemption(true);
                 return true;
         }
         return super.onOptionsItemSelected(item);
