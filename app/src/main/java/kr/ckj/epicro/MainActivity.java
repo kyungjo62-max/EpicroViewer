@@ -68,8 +68,13 @@ public class MainActivity extends Activity {
     /** 천지인 자판 스크립트 (assets/cji.js) */
     private String cjiScript;
     // ---- 원격 화질 자동 조절: 모바일 데이터면 일반화질까지, 백그라운드면 저화질 (cji.js 가 사이트에 보냄) ----
-    private volatile boolean onCell = false;
+    private boolean onCell = false;          // 화질에 쓰는 값 (안정된 뒤에만 바뀜)
+    private Boolean netFirst = null;         // 처음 받은 망은 바로 적용
+    private boolean pendingCell = false;
     private ConnectivityManager.NetworkCallback qualityNetCb;
+    // 와이파이가 불안정해 모바일↔와이파이가 왔다갔다 해도 화질이 계속 바뀌지 않게: 모바일은 10초, 와이파이는 30초 그대로일 때 적용
+    private static final long CELL_STABLE_MS = 10_000L, WIFI_STABLE_MS = 30_000L;
+    private final Runnable applyNet = () -> { if (onCell != pendingCell) { onCell = pendingCell; pushQualityState(); } };
 
     private void pushQualityState() {
         if (web == null) return;
@@ -78,15 +83,20 @@ public class MainActivity extends Activity {
     }
 
     private void watchNetwork() {
+        if (qualityNetCb != null) return; // 웹 화면을 다시 만들어도 한 번만 등록
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm == null || Build.VERSION.SDK_INT < 24) return;
         qualityNetCb = new ConnectivityManager.NetworkCallback() {
             @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
                 boolean cell = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
                         && !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
-                if (cell == onCell) return;
-                onCell = cell;
-                handler.post(MainActivity.this::pushQualityState);
+                handler.post(() -> {
+                    if (netFirst == null) { netFirst = cell; pendingCell = cell; onCell = cell; pushQualityState(); return; }
+                    if (cell == pendingCell) return;
+                    pendingCell = cell;
+                    handler.removeCallbacks(applyNet);
+                    if (cell != onCell) handler.postDelayed(applyNet, cell ? CELL_STABLE_MS : WIFI_STABLE_MS);
+                });
             }
         };
         try { cm.registerDefaultNetworkCallback(qualityNetCb); } catch (Exception ignored) { qualityNetCb = null; }
@@ -944,11 +954,11 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        handler.removeCallbacksAndMessages(null);
-        if (qualityNetCb != null) {
+        if (qualityNetCb != null) { // 망 감시를 먼저 끊고 남은 작업을 지움 (닫힌 웹 화면에 화질 명령이 가지 않게)
             try { getSystemService(ConnectivityManager.class).unregisterNetworkCallback(qualityNetCb); } catch (Exception ignored) { }
             qualityNetCb = null;
         }
+        handler.removeCallbacksAndMessages(null);
         applyRemoteTuning(false);
         KeepAliveService.stop(this);
         if (current.get() == this) current = new java.lang.ref.WeakReference<>(null);
