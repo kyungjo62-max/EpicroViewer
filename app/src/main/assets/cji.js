@@ -132,6 +132,7 @@
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
     '.viewer-bar button.ep-rot{white-space:nowrap}' +
+    '.ep-qhead{margin:6px 0 0;font-size:13px;font-weight:700;color:#9aa0a6}.ep-cellq{margin-top:6px;padding-top:6px;border-top:1px solid #3c4043}.viewer-quality .viewer-dialog-box{max-height:calc(100% - 32px);overflow-y:auto}' +
     '@media (orientation: portrait){.viewer-bar{gap:5px;padding-left:6px;padding-right:6px}.viewer-bar>button{padding:0 10px}.viewer-bar>button.viewer-kb{min-width:44px}}' +
     '.ep-rotmenu{position:fixed;z-index:2147483647;display:flex;flex-direction:column;gap:4px;padding:6px;background:#1f2233;border:1px solid #444a66;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.5)}' +
     '.ep-rotmenu button{all:unset;box-sizing:border-box;min-width:110px;padding:10px 14px;border-radius:8px;color:#e8eaf6;font:15px/1.2 system-ui,sans-serif;cursor:pointer}' +
@@ -532,13 +533,42 @@
   patchLayout();
 
   // ===== 화질 자동 조절 (앱이 __epNet·__epBg 를 알려 줌) =====
-  // 백그라운드(원격 켠 채 홈으로) = 저화질 30fps, 모바일 데이터 = 일반화질까지만. 고른 화질(사이트 저장값)은 그대로 두고 보내는 값만 바꿈
-  var Q_RANK = { low: 0, normal: 1, high: 2, best: 3 };
+  // 백그라운드(원격 켠 채 홈으로) = 저화질 30fps, 모바일 데이터 = [화질] 창의 "모바일 데이터일 때" 값 (처음엔 일반화질).
+  // 사이트에 저장된 화질(와이파이)은 그대로 두고 PC 로 보내는 값만 바꿈
+  var Q_NAME = { same: '와이파이와 같게', best: '최고화질', high: '고화질', normal: '일반화질', low: '저화질' };
+  function cellQuality() { try { var q = localStorage.getItem('epCellQuality'); return Q_NAME[q] ? q : 'normal'; } catch (e) { return 'normal'; } }
   function wantedQuality(v) {
     var q = v.quality || 'normal', fps = v.fps60 ? 60 : 30;
     if (window.__epBg === true) return { q: 'low', fps: 30, why: 'bg' };
-    if (window.__epNet === 'cell' && (Q_RANK[q] | 0) > Q_RANK.normal) return { q: 'normal', fps: fps, why: 'cell' };
+    var cq = cellQuality();
+    if (window.__epNet === 'cell' && cq !== 'same' && cq !== q) return { q: cq, fps: fps, why: 'cell' };
     return { q: q, fps: fps, why: '' };
+  }
+  /** [⋯] → [화질] 창: 맨 위에 "와이파이", 아래에 "모바일 데이터일 때" 칸을 붙임 */
+  function ensureCellQuality(viewerEl) {
+    var box = viewerEl.querySelector('.viewer-quality .viewer-dialog-box');
+    if (!box) return;
+    var sec = box.querySelector('.ep-cellq');
+    if (!sec) {
+      var first = box.querySelector('label');
+      if (first) { var h = document.createElement('div'); h.className = 'ep-qhead'; h.textContent = '와이파이'; box.insertBefore(h, first); }
+      sec = document.createElement('div');
+      sec.className = 'ep-cellq';
+      var html = '<div class="ep-qhead">모바일 데이터일 때</div>';
+      ['same', 'best', 'high', 'normal', 'low'].forEach(function (q) {
+        html += '<label><input type="radio" name="epCellQ" value="' + q + '"> ' + Q_NAME[q] + '</label>';
+      });
+      sec.innerHTML = html;
+      var desc = box.querySelector('.viewer-dialog-desc');
+      box.insertBefore(sec, desc || null);
+      sec.addEventListener('change', function (e) {
+        if (e.target.name !== 'epCellQ') return;
+        try { localStorage.setItem('epCellQuality', e.target.value); } catch (er) { }
+        window.__epQ();
+      });
+    }
+    var cq = cellQuality();
+    sec.querySelectorAll('input[name="epCellQ"]').forEach(function (r) { if (r.checked !== (r.value === cq)) r.checked = r.value === cq; });
   }
   function patchQuality() {
     if (typeof window.viewerSendQuality !== 'function' || window.viewerSendQuality.__ep) return;
@@ -549,7 +579,7 @@
         if (w.why && v && v.channel && v.channel.readyState === 'open') {
           v.channel.send(JSON.stringify({ t: 'quality', q: w.q, fps: w.fps }));
           v.__epQSent = w.q + '|' + w.fps;
-          if (w.why === 'cell' && !v.__epCellTold) { v.__epCellTold = true; toast('모바일 데이터라 일반화질로 받습니다 (와이파이면 원래 화질)'); }
+          if (w.why === 'cell' && !v.__epCellTold) { v.__epCellTold = true; toast('모바일 데이터: ' + Q_NAME[w.q] + ' ([⋯] → 화질에서 바꿈)'); }
           return;
         }
       } catch (e) { }
@@ -574,7 +604,7 @@
     var el = document.querySelector('.viewer');
     if (!el) return;
     patchLayout(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); watchSiteKb(el);
-    try { window.__epQ(); } catch (e) { }
+    try { ensureCellQuality(el); window.__epQ(); } catch (e) { }
     // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
     var site = el.querySelector('.viewer-kbd');
     if (site && !site.hidden && panel && !panel.hidden) closePanel(el);
