@@ -533,9 +533,9 @@
   patchLayout();
 
   // ===== 화질 자동 조절 (앱이 __epNet·__epBg 를 알려 줌) =====
-  // 백그라운드(원격 켠 채 홈으로) = 저화질 30fps, 모바일 데이터 = [화질] 창의 "모바일 데이터일 때" 값 (처음엔 일반화질).
+  // 백그라운드(원격 켠 채 홈으로) = 저화질 30fps, 모바일 데이터 = [화질] 창의 "모바일 데이터일 때" 값 (처음엔 일반화질 30fps).
   // 사이트에 저장된 화질(와이파이)은 그대로 두고 PC 로 보내는 값만 바꿈
-  var Q_NAME = { same: '와이파이와 같게', best: '최고화질', high: '고화질', normal: '일반화질', low: '저화질' };
+  var Q_NAME = { best: '최고화질', high: '고화질', normal: '일반화질', low: '저화질' };
   function cellFps60() { try { return localStorage.getItem('epCellFps60') === '1'; } catch (e) { return false; } }
   function cellQuality() { try { var q = localStorage.getItem('epCellQuality'); return Q_NAME[q] ? q : 'normal'; } catch (e) { return 'normal'; } }
   function wantedQuality(v) {
@@ -543,8 +543,7 @@
     if (window.__epBg === true) return { q: 'low', fps: 30, why: 'bg' };
     if (window.__epNet === 'cell') {
       var cq = cellQuality(), cf = cellFps60() ? 60 : 30;
-      var mq = cq === 'same' ? q : cq;
-      if (mq !== q || cf !== fps) return { q: mq, fps: cf, why: 'cell' };
+      if (cq !== q || cf !== fps) return { q: cq, fps: cf, why: 'cell' };
     }
     return { q: q, fps: fps, why: '' };
   }
@@ -559,7 +558,7 @@
       sec = document.createElement('div');
       sec.className = 'ep-cellq';
       var html = '<div class="ep-qhead">모바일 데이터일 때</div>';
-      ['same', 'best', 'high', 'normal', 'low'].forEach(function (q) {
+      ['best', 'high', 'normal', 'low'].forEach(function (q) {
         html += '<label><input type="radio" name="epCellQ" value="' + q + '"> ' + Q_NAME[q] + '</label>';
       });
       html += '<label><input type="checkbox" name="epCellFps60"> 60fps</label>';
