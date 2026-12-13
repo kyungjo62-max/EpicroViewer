@@ -88,8 +88,9 @@ public class MainActivity extends Activity {
         if (cm == null || Build.VERSION.SDK_INT < 24) return;
         qualityNetCb = new ConnectivityManager.NetworkCallback() {
             @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
+                // 돈 드는 망 = 휴대폰 통신망(LTE/5G) 또는 요금이 나가는 와이파이(다른 폰 핫스팟·와이파이 에그 등)
                 boolean cell = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
-                        && !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+                        || !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
                 handler.post(() -> {
                     if (netFirst == null) { netFirst = cell; pendingCell = cell; onCell = cell; pushQualityState(); return; }
                     if (cell == pendingCell) return;
