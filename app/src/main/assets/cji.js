@@ -214,7 +214,7 @@
   }
 
   // ===== 채팅 명령 빠른 버튼 ([매크로] 메뉴 안): Enter → 글 → Enter =====
-  var CHAT_CMDS = ['!cmd 1', '!cmd 2', '!cmd 3', '-save'];
+  var CHAT_CMDS = ['!cmd 1', '!cmd 2', '!cmd 3', '-save', '-retimer'];
   /** Alt 코드로 한 글자씩 (Alt 누른 채 숫자패드로 문자 번호, 예 c = Alt+99). PC 입력기를 거치지 않아 한/영 상태와 상관없이 영어로 나옴 (폰에서 확인 2026-12-14) */
   function sendTextAlt(text) {
     for (var i = 0; i < text.length; i++) {
