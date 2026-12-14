@@ -132,7 +132,10 @@
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
     '.viewer-bar button.ep-rot{white-space:nowrap}' +
-    '.ep-chat-btns{display:flex;flex-wrap:wrap;gap:6px}.ep-chat-btn{min-height:40px;padding:0 10px;border:1px solid #3a3d6e;border-radius:8px;background:#2b2e5c;color:#fff;font-size:14px;font-weight:600;white-space:nowrap}.ep-chat-btn:active{background:#4a4f9a}' +
+    '.ep-chat-ov{position:absolute;left:26%;bottom:22.6%;display:flex;gap:.35em;z-index:2;pointer-events:none}' +
+    '.ep-chat-ov[hidden]{display:none}' +
+    '.ep-chat-ov button{pointer-events:auto;min-height:0;margin:0;padding:.15em .45em;border:1px solid rgba(200,168,90,.85);border-radius:.25em;background:rgba(0,0,0,.6);color:#ffd75e;font:600 1em/1.15 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
+    '.ep-chat-ov button:active{background:rgba(90,70,20,.85)}' +
     '.ep-qhead{margin:6px 0 0;font-size:13px;font-weight:700;color:#9aa0a6}.ep-cellq{margin-top:6px;padding-top:6px;border-top:1px solid #3c4043}.viewer-quality .viewer-dialog-box{max-height:calc(100% - 32px);overflow-y:auto}' +
     '@media (orientation: portrait){.viewer-bar{gap:5px;padding-left:6px;padding-right:6px}.viewer-bar>button{padding:0 10px}.viewer-bar>button.viewer-kb{min-width:44px}}' +
     '.ep-rotmenu{position:fixed;z-index:2147483647;display:flex;flex-direction:column;gap:4px;padding:6px;background:#1f2233;border:1px solid #444a66;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.5)}' +
@@ -219,21 +222,32 @@
     tap('Enter', false);
     toast('보냄: ' + text);
   }
-  function ensureChatRow(viewerEl) {
-    var mp = viewerEl.querySelector('.viewer-macro-panel');
-    if (!mp || mp.querySelector('.ep-chat-row')) return;
-    var row = document.createElement('div');
-    row.className = 'macro-row ep-chat-row';
-    var name = document.createElement('span'); name.className = 'macro-name'; name.textContent = '채팅';
-    var btns = document.createElement('div'); btns.className = 'ep-chat-btns';
-    CHAT_CMDS.forEach(function (c) {
-      var b = document.createElement('button'); b.type = 'button'; b.className = 'ep-chat-btn'; b.textContent = c;
-      // 사이트 매크로 버튼(.macro-toggle)과 다른 이름이라 사이트 처리에 안 걸림. 메뉴는 열어 둠 (여러 개 연달아 보낼 수 있게)
-      b.addEventListener('click', function (e) { e.stopPropagation(); sendChat(c); });
-      btns.appendChild(b);
-    });
-    row.appendChild(name); row.appendChild(btns);
-    mp.appendChild(row);
+  // 게임 화면 위에 바로 (War3 의 "어비스 단일 | 불문" 글자 바로 위 줄): 영상과 같이 확대·이동됨
+  function onGameScreen(viewerEl) {
+    var on = viewerEl.querySelector('.viewer-screens button[aria-pressed="true"]');
+    return !on || /^창\s*\d/.test(on.textContent || ''); // 모니터 전체를 볼 땐 숨김
+  }
+  function ensureChatOverlay(viewerEl) {
+    var stage = viewerEl.querySelector('.viewer-stage'), v = viewer();
+    if (!stage) return;
+    var ov = stage.querySelector('.ep-chat-ov');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.className = 'ep-chat-ov';
+      CHAT_CMDS.forEach(function (c) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = c;
+        // 영상 조작(클릭·드래그·확대)으로 넘어가지 않게 여기서 막음
+        ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'touchstart'].forEach(function (t) {
+          b.addEventListener(t, function (e) { e.stopPropagation(); if (t === 'pointerdown') e.preventDefault(); });
+        });
+        b.addEventListener('click', function (e) { e.stopPropagation(); sendChat(c); });
+        ov.appendChild(b);
+      });
+      stage.appendChild(ov);
+    }
+    ov.hidden = !(v && v.control && onGameScreen(viewerEl));
+    var fs = Math.max(9, Math.round(stage.offsetWidth * 0.022)); // 게임 글자 크기쯤 (영상 폭 기준)
+    if (ov.__fs !== fs) { ov.__fs = fs; ov.style.fontSize = fs + 'px'; }
   }
 
   var panel, preview, grid;
@@ -644,7 +658,7 @@
   setInterval(function () {
     var el = document.querySelector('.viewer');
     if (!el) return;
-    patchLayout(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureChatRow(el); watchSiteKb(el);
+    patchLayout(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureChatOverlay(el); watchSiteKb(el);
     try { ensureCellQuality(el); window.__epQ(); } catch (e) { }
     // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
     var site = el.querySelector('.viewer-kbd');
