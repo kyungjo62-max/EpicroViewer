@@ -495,6 +495,18 @@ public class MainActivity extends Activity {
                 .setMessage((lines.isEmpty() ? "아직 알림이 없습니다." : android.text.TextUtils.join("\n\n", lines)))
                 .setPositiveButton("닫기", null)
                 .setNegativeButton("기록 지우기", (d, w) -> ac.clearLog())
+                .setNeutralButton("서비스 기록", (d, w) -> showServiceLog())
+                .show();
+    }
+
+    /** 알림 대기 서비스가 켜지고 꺼진 기록 (배터리 화면의 사용 시간 공백 원인 찾기) */
+    private void showServiceLog() {
+        java.util.List<String> lines = ServiceLog.lines(this);
+        new AlertDialog.Builder(this)
+                .setTitle("서비스 기록 (최근 것부터)")
+                .setMessage(lines.isEmpty() ? "아직 기록이 없습니다." : android.text.TextUtils.join("\n", lines))
+                .setPositiveButton("닫기", null)
+                .setNegativeButton("기록 지우기", (d, w) -> ServiceLog.clear(this))
                 .show();
     }
 

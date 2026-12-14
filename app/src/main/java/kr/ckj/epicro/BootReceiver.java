@@ -8,6 +8,8 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
+        String a = intent != null ? intent.getAction() : null;
+        ServiceLog.add(c, Intent.ACTION_MY_PACKAGE_REPLACED.equals(a) ? "앱 업데이트됨 → 서비스 다시 시작" : "폰 켜짐 → 서비스 다시 시작");
         if (AlertChecker.enabled(c)) PushService.start(c);
     }
 }
