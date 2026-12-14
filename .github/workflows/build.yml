@@ -55,6 +55,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # 릴리스 설명은 맨 위(이번 버전) 부분만 (앱이 업데이트 확인할 때 받는 양을 줄임)
+          awk 'NR>1 && /^## /{exit} {print}' CHANGELOG.md > notes.md
           gh release create "v${GITHUB_RUN_NUMBER}" epicro.apk \
             --title "v${GITHUB_RUN_NUMBER}" \
-            --notes-file CHANGELOG.md --latest
+            --notes-file notes.md --latest

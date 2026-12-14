@@ -35,7 +35,9 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
+            // 안 쓰는 코드 빼기 (주로 OkHttp·Kotlin 라이브러리). 이름은 그대로 둠 (-dontobfuscate, 오류 기록 읽기 쉽게)
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // 고정 서명키가 있으면 그걸로, 없으면 디버그 키 (디버그 키는 빌드마다 달라져 업데이트 설치 불가)
             signingConfig ksPath ? signingConfigs.release : signingConfigs.debug
         }

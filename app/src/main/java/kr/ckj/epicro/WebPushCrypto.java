@@ -86,15 +86,6 @@ final class WebPushCrypto {
         return m.doFinal();
     }
 
-    private static byte[] cat(byte[]... parts) {
-        int n = 0;
-        for (byte[] p : parts) n += p.length;
-        byte[] out = new byte[n];
-        int at = 0;
-        for (byte[] p : parts) { System.arraycopy(p, 0, out, at, p.length); at += p.length; }
-        return out;
-    }
-
     /** aes128gcm 본문 풀기 (레코드 1개) */
     static byte[] decrypt(byte[] body, PrivateKey priv, PublicKey pub, byte[] auth) throws Exception {
         byte[] salt = Arrays.copyOfRange(body, 0, 16);
