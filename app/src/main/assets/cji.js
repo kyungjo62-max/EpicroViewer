@@ -586,7 +586,6 @@
         if (w.why && v && v.channel && v.channel.readyState === 'open') {
           v.channel.send(JSON.stringify({ t: 'quality', q: w.q, fps: w.fps }));
           v.__epQSent = w.q + '|' + w.fps;
-          if (w.why === 'cell' && !v.__epCellTold) { v.__epCellTold = true; toast('모바일 데이터: ' + Q_NAME[w.q] + ' ' + w.fps + 'fps ([⋯] → 화질에서 바꿈)'); }
           return;
         }
       } catch (e) { }
@@ -603,6 +602,13 @@
     if (!v || !v.channel || v.channel.readyState !== 'open' || typeof window.viewerSendQuality !== 'function') return;
     var w = wantedQuality(v), key = w.q + '|' + w.fps;
     if (v.__epQSent !== key) window.viewerSendQuality(v);
+    // 망이 바뀌면 알림 (모바일 ↔ 와이파이 둘 다). 안 보는 동안(백그라운드) 바뀌었으면 돌아왔을 때 알림
+    var netNow = window.__epNet;
+    if (netNow && window.__epBg !== true && v.__epNetShown !== netNow) {
+      if (v.__epNetShown !== undefined || netNow === 'cell')
+        toast((netNow === 'cell' ? '모바일 데이터: ' : '와이파이: ') + Q_NAME[w.q] + ' ' + w.fps + 'fps');
+      v.__epNetShown = netNow;
+    }
   };
   patchQuality();
 
