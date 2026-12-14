@@ -132,7 +132,7 @@
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
     '.viewer-bar button.ep-rot{white-space:nowrap}' +
-    '.ep-chat-ov{position:absolute;left:26%;bottom:22.6%;display:flex;gap:.35em;z-index:2;pointer-events:none}' +
+    '.ep-chat-ov{position:absolute;left:1%;top:12.5%;display:flex;gap:.35em;z-index:2;pointer-events:none}' +
     '.ep-chat-ov[hidden]{display:none}' +
     '.ep-chat-ov button{pointer-events:auto;min-height:0;margin:0;padding:.15em .45em;border:1px solid rgba(200,168,90,.85);border-radius:.25em;background:rgba(0,0,0,.6);color:#ffd75e;font:600 1em/1.15 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
     '.ep-chat-ov button:active{background:rgba(90,70,20,.85)}' +
@@ -235,7 +235,7 @@
     tap('Enter', false);
     toast('보냄: ' + text);
   }
-  // 게임 화면 위에 바로 (War3 의 "어비스 단일 | 불문" 글자 바로 위 줄): 영상과 같이 확대·이동됨
+  // 게임 화면 위에 바로 (왼쪽 위 영웅 초상화·교환/조합 줄 바로 아래, 채팅창·게임 안내 글을 안 가리게): 영상과 같이 확대·이동됨
   function onGameScreen(viewerEl) {
     var on = viewerEl.querySelector('.viewer-screens button[aria-pressed="true"]');
     return !on || /^창\s*\d/.test(on.textContent || ''); // 모니터 전체를 볼 땐 숨김
