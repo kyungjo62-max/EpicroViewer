@@ -259,7 +259,7 @@
       stage.appendChild(ov);
     }
     ov.hidden = !(v && v.control && onGameScreen(viewerEl));
-    var fs = Math.max(9, Math.round(stage.offsetWidth * 0.022)); // 게임 글자 크기쯤 (영상 폭 기준)
+    var fs = Math.max(9, Math.round((parseFloat(stage.style.width) || 0) * 0.022)); // 게임 글자 크기쯤 (영상 폭 기준, 화면 배치를 다시 읽지 않음)
     if (ov.__fs !== fs) { ov.__fs = fs; ov.style.fontSize = fs + 'px'; }
   }
 
@@ -627,6 +627,7 @@
         window.__epQ();
       });
     }
+    if (box.parentNode && box.parentNode.hidden) return; // 창이 닫혀 있으면 맞출 필요 없음
     var cq = cellQuality();
     sec.querySelectorAll('input[name="epCellQ"]').forEach(function (r) { if (r.checked !== (r.value === cq)) r.checked = r.value === cq; });
     var f60 = sec.querySelector('input[name="epCellFps60"]'), cf = cellFps60();
@@ -651,9 +652,23 @@
     try { window.viewerSendQuality = wrapped; } catch (e) { }
   }
   /** 상태가 바뀌었으면 다시 보냄 (앱이 망·백그라운드가 바뀔 때 부름, 0.5초 고리에서도 확인) */
+  /** 원격을 켠 채 홈으로 나가 있는 동안: 사이트의 연결 정보 갱신(1초)과 영상 그리기를 멈춤, 돌아오면 다시 */
+  function syncBg(v) {
+    var bg = window.__epBg === true, vid = v.el && v.el.querySelector('video');
+    if (bg && !v.__epPaused) {
+      v.__epPaused = true;
+      if (v.statsTimer) { clearInterval(v.statsTimer); v.statsTimer = null; }
+      try { if (vid) vid.pause(); } catch (e) { }
+    } else if (!bg && v.__epPaused) {
+      v.__epPaused = false;
+      if (!v.statsTimer && typeof viewerStats === 'function') v.statsTimer = setInterval(function () { viewerStats(v); }, 1000); // 닫을 때 사이트가 이 번호로 정리
+      try { if (vid) { var pr = vid.play(); if (pr && pr.catch) pr.catch(function () { }); } } catch (e) { }
+    }
+  }
   window.__epQ = function () {
     patchQuality();
     var v = viewer();
+    if (v && v.el) syncBg(v);
     if (!v || !v.channel || v.channel.readyState !== 'open' || typeof window.viewerSendQuality !== 'function') return;
     var w = wantedQuality(v), key = w.q + '|' + w.fps;
     if (v.__epQSent !== key) window.viewerSendQuality(v);
@@ -667,11 +682,25 @@
   };
   patchQuality();
 
+  // ===== 원격 화면이 덮고 있는 동안 뒤의 상태 화면 다시 그리기(1초마다)를 건너뜀 =====
+  // 사이트 renderStatus 는 1초마다 불리고 그 안에서 기기 카드마다 renderDevice 를 부름 → 그것만 건너뜀. 원격을 닫으면 다음 1초에 다시 그림
+  function remoteCovering() {
+    try { return typeof remoteViewer !== 'undefined' && !!remoteViewer && !!remoteViewer.el && !remoteViewer.el.hidden; } catch (e) { return false; }
+  }
+  function patchRender() {
+    if (typeof window.renderDevice !== 'function' || window.renderDevice.__ep) return;
+    var orig = window.renderDevice;
+    var wrapped = function () { if (remoteCovering()) return; return orig.apply(this, arguments); };
+    wrapped.__ep = 1;
+    try { window.renderDevice = wrapped; } catch (e) { }
+  }
+
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
+    if (window.__epBg === true) return; // 홈에 나가 있는 동안은 쉼 (돌아오면 앱이 __epQ 로 깨움)
     var el = document.querySelector('.viewer');
     if (!el) return;
-    patchLayout(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureChatOverlay(el); watchSiteKb(el);
+    patchLayout(); patchRender(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureChatOverlay(el); watchSiteKb(el);
     try { ensureCellQuality(el); window.__epQ(); } catch (e) { }
     // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
     var site = el.querySelector('.viewer-kbd');
