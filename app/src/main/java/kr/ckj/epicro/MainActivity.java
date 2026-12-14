@@ -890,6 +890,8 @@ public class MainActivity extends Activity {
         } else {
             // 방금 원격을 열었을 수도 있으니 확인 후 결정
             web.evaluateJavascript(JS_REMOTE, v -> {
+                // 답이 오기 전에 화면이 닫혔으면(뒤로 가기로 종료 등) 아무것도 안 함 — 웹 화면이 이미 정리됨
+                if (web == null || isDestroyed()) return;
                 setRemote("true".equals(v));
                 if (!inBackground) return;
                 if (remoteOn) enterBackgroundRemote(); else enterBackgroundIdle();
@@ -916,6 +918,7 @@ public class MainActivity extends Activity {
 
     /** 원격 켜짐: 연결 유지 서비스 + 5분 뒤 알림 */
     private void enterBackgroundRemote() {
+        if (web == null) return;
         wakeWeb();
         pushQualityState(); // 안 보는 동안 저화질
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
@@ -928,6 +931,7 @@ public class MainActivity extends Activity {
 
     /** 원격 꺼짐: 웹 화면 멈춤 (배터리 절약) */
     private void enterBackgroundIdle() {
+        if (web == null) return;
         handler.removeCallbacks(bgAlert);
         KeepAliveService.stop(this);
         handler.removeCallbacks(remotePoll);
@@ -941,6 +945,7 @@ public class MainActivity extends Activity {
     }
 
     private void wakeWeb() {
+        if (web == null) return;
         web.resumeTimers(); // 앱 전체 설정이라 이 화면이 멈춘 게 아니어도 풀어 둠
         if (webPaused) {
             web.onResume();
