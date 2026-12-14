@@ -71,6 +71,24 @@ final class PushClient {
         }
     }
 
+    /** 시험용 (에뮬레이터에서만 부름): 줄인 빌드에서도 HTTP·푸시 서버 WebSocket 이 되는지 로그로 확인 */
+    static void selfTest(Context c) {
+        new Thread(() -> {
+            PushClient pc = new PushClient(c);
+            try (Response r = pc.http.newCall(new Request.Builder().url("https://epicro.kr/api/push").build()).execute()) {
+                android.util.Log.i("epicro", "SELFTEST HTTP " + r.code());
+            } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST HTTP FAIL " + e); }
+            pc.wsHttp.newWebSocket(new Request.Builder().url("wss://push.services.mozilla.com/").build(), new WebSocketListener() {
+                @Override public void onOpen(WebSocket ws, Response r) { ws.send("{\"messageType\":\"hello\",\"use_webpush\":true}"); }
+                @Override public void onMessage(WebSocket ws, String text) {
+                    android.util.Log.i("epicro", "SELFTEST WS " + (text.contains("\"hello\"") ? "OK" : "ODD " + text));
+                    ws.close(1000, null);
+                }
+                @Override public void onFailure(WebSocket ws, Throwable t, Response r) { android.util.Log.i("epicro", "SELFTEST WS FAIL " + t); }
+            });
+        }).start();
+    }
+
     // ── 사이트 API (앱의 로그인 쿠키로) ──
 
     private Request.Builder site(String path) {

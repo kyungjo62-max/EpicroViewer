@@ -561,6 +561,7 @@ public class MainActivity extends Activity {
             i.removeExtra("widget_preview");
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("hide_wait_asked", true).apply(); // 미리보기를 가리지 않게
             showWidgetPreview();
+            PushClient.selfTest(this); // 시험: 줄인 빌드에서 OkHttp(HTTP·WebSocket) 동작 확인
             // 시험: 보안 저장소 암호화·풀기·평문 옮기기 확인 (로그로)
             try {
                 SharedPreferences t = getSharedPreferences("selftest", MODE_PRIVATE);
