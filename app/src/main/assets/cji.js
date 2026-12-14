@@ -215,10 +215,23 @@
 
   // ===== 채팅 명령 빠른 버튼 ([매크로] 메뉴 안): Enter → 글 → Enter =====
   var CHAT_CMDS = ['!cmd 1', '!cmd 2', '!cmd 3', '-save'];
+  /** 시험: Alt 코드로 한 글자씩 (Alt 누른 채 숫자패드로 문자 번호, 예 c = Alt+99). PC 입력기를 거치지 않아 한글 상태여도 영어로 나오는지 확인용 */
+  function sendTextAlt(text) {
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i), code = text.charCodeAt(i);
+      if (ch === ' ') { tap(' ', false); continue; }
+      if (code < 33 || code > 126) continue; // 영문·숫자·기호만
+      enqueue({ t: 'key', k: 'Alt', down: true });
+      String(code).split('').forEach(function (d) {
+        enqueue({ t: 'key', k: 'Numpad' + d, down: true }); enqueue({ t: 'key', k: 'Numpad' + d, down: false });
+      });
+      enqueue({ t: 'key', k: 'Alt', down: false });
+    }
+  }
   function sendChat(text) {
     if (!canSend()) return;
     tap('Enter', false); enqueue({ wait: 200 });
-    sendText(text, false); enqueue({ wait: 100 });
+    sendTextAlt(text); enqueue({ wait: 100 });
     tap('Enter', false);
     toast('보냄: ' + text);
   }
