@@ -72,8 +72,8 @@ public class MainActivity extends Activity {
     private Boolean netFirst = null;         // 처음 받은 망은 바로 적용
     private boolean pendingCell = false;
     private ConnectivityManager.NetworkCallback qualityNetCb;
-    // 와이파이가 잠깐 끊겼다 붙는 것(몇 초)에는 화질을 안 바꿈: 모바일은 10초, 와이파이는 5초 그대로일 때 적용
-    private static final long CELL_STABLE_MS = 10_000L, WIFI_STABLE_MS = 5_000L;
+    // 와이파이가 잠깐 끊겼다 붙는 것(몇 초)에는 화질을 안 바꿈: 모바일·와이파이 둘 다 5초 그대로일 때 적용
+    private static final long CELL_STABLE_MS = 5_000L, WIFI_STABLE_MS = 5_000L;
     private final Runnable applyNet = () -> { if (onCell != pendingCell) { onCell = pendingCell; pushQualityState(); } };
 
     private void pushQualityState() {
