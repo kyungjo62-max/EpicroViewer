@@ -223,6 +223,8 @@ public class MainActivity extends Activity {
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         handler.postDelayed(pageAlertTask, PAGE_ALERT_MS);
         if (savedInstanceState == null) { updater.check(false); askBatteryExemption(false); }
+        AfkAlarm.kick(this); // 잠수 방지 마감 확인·예약
+        if (savedInstanceState == null) handler.postDelayed(() -> { if (!isFinishing()) askExactAlarm(false); }, 6000);
         handleIntent(getIntent());
     }
 
@@ -527,6 +529,24 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 잠수 방지 알림을 정확한 시각에: 안드로이드 12+ 는 "알람 및 리마인더" 허용이 필요. 처음 한 번만 자동으로 물음 */
+    private void askExactAlarm(boolean fromMenu) {
+        if (!AfkAlarm.enabled(this) || AfkAlarm.canExact(this) || Build.VERSION.SDK_INT < 31) return;
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!fromMenu && p.getBoolean("exact_asked", false)) return;
+        p.edit().putBoolean("exact_asked", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("잠수 방지 알림 시간 맞추기")
+                .setMessage("5분·3분·1분 전에 제때 알리려면 \"알람 및 리마인더\"를 허용해 주세요.\n허용하지 않으면 화면이 꺼져 있을 때 몇 분 늦게 올 수 있습니다.")
+                .setPositiveButton("설정 열기", (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) { }
+                })
+                .setNegativeButton("나중에", null)
+                .show();
+    }
+
     private boolean batteryUnrestricted() {
         if (Build.VERSION.SDK_INT < 23) return true;
         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
@@ -591,6 +611,7 @@ public class MainActivity extends Activity {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("hide_wait_asked", true).apply(); // 미리보기를 가리지 않게
             showWidgetPreview();
             PushClient.selfTest(this); // 시험: 줄인 빌드에서 OkHttp(HTTP·WebSocket) 동작 확인
+            AfkAlarm.selfTest(this); // 시험: 잠수 방지 알림 예약·알림
             // 시험: 보안 저장소 암호화·풀기·평문 옮기기 확인 (로그로)
             try {
                 SharedPreferences t = getSharedPreferences("selftest", MODE_PRIVATE);
@@ -654,6 +675,7 @@ public class MainActivity extends Activity {
         menu.add(1, 13, 11, "받을 알림 종류");
         menu.add(1, 9, 12, "백그라운드 알림 끄기");
         menu.add(1, 12, 13, "고정 알림 숨기기");
+        menu.add(1, 15, 14, "잠수 방지 알림 (5·3·1분)");
         menu.add(2, 10, 20, "가로 자판 배치");
         menu.add(2, 14, 21, "백업 원격 (크롬 원격 데스크톱)");
         menu.add(3, 7, 30, "배터리 최적화 제외 설정");
@@ -667,6 +689,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(9).setTitle(AlertChecker.enabled(this) ? "백그라운드 알림 끄기" : "백그라운드 알림 켜기 (즉시)");
+        menu.findItem(15).setTitle(AfkAlarm.enabled(this) ? "잠수 방지 알림 끄기 (5·3·1분)" : "잠수 방지 알림 켜기 (5·3·1분)");
         menu.findItem(7).setTitle(batteryUnrestricted() ? "배터리 최적화 제외 (설정됨 ✓)" : "배터리 최적화 제외 설정");
         return true;
     }
@@ -693,6 +716,14 @@ public class MainActivity extends Activity {
             case 12: openWaitChannelSettings(); return true;
             case 13: chooseAlertKinds(); return true;
             case 14: openBackupRemote(); return true;
+            case 15: {
+                boolean on = !AfkAlarm.enabled(this);
+                AfkAlarm.setEnabled(this, on);
+                Toast.makeText(this, on ? "잠수 방지 5·3·1분 전에 알립니다" : "잠수 방지 알림을 껐습니다", Toast.LENGTH_SHORT).show();
+                if (on) askExactAlarm(true);
+                invalidateOptionsMenu();
+                return true;
+            }
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
