@@ -254,6 +254,7 @@ public class MainActivity extends Activity {
             @Override
             public boolean onConsoleMessage(android.webkit.ConsoleMessage cm) {
                 String msg = cm != null ? cm.message() : null;
+                if ("__ep:crd".equals(msg)) { openBackupRemote(); return true; } // 상태 화면 [백업 원격 열기]
                 if (msg != null && msg.startsWith("__ep:orient:")) {
                     String m = msg.substring(12);
                     if ("auto".equals(m) || "port".equals(m) || "land".equals(m)) {
@@ -510,6 +511,22 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** 백업 원격: epicro 원격이 안 될 때 크롬 원격 데스크톱으로 PC 화면 전체를 봄 (없으면 Play 스토어 설치 화면) */
+    private static final String CRD_PKG = "com.google.chromeremotedesktop";
+
+    private void openBackupRemote() {
+        Intent i = getPackageManager().getLaunchIntentForPackage(CRD_PKG);
+        if (i != null) {
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Exception ignored) { }
+        }
+        Toast.makeText(this, "크롬 원격 데스크톱을 설치해 주세요 (PC 에도 설치·PIN 설정 필요)", Toast.LENGTH_LONG).show();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + CRD_PKG)));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + CRD_PKG))); } catch (Exception ignored) { }
+        }
+    }
+
     private boolean batteryUnrestricted() {
         if (Build.VERSION.SDK_INT < 23) return true;
         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
@@ -638,6 +655,7 @@ public class MainActivity extends Activity {
         menu.add(1, 9, 12, "백그라운드 알림 끄기");
         menu.add(1, 12, 13, "고정 알림 숨기기");
         menu.add(2, 10, 20, "가로 자판 배치");
+        menu.add(2, 14, 21, "백업 원격 (크롬 원격 데스크톱)");
         menu.add(3, 7, 30, "배터리 최적화 제외 설정");
         menu.add(3, 6, 31, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
         menu.add(4, 4, 40, "다시 로그인 (키 링크)");
@@ -674,6 +692,7 @@ public class MainActivity extends Activity {
             case 8: showAlertLog(); return true;
             case 12: openWaitChannelSettings(); return true;
             case 13: chooseAlertKinds(); return true;
+            case 14: openBackupRemote(); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")

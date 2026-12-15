@@ -132,6 +132,9 @@
     '.ep-k.f{background:#1f2024;color:#c9c7c3;font-size:15px}.ep-k.on{background:#4a4f9a;color:#fff}.ep-k.down{background:#45474f}' +
     'button.ep-btn[aria-pressed="true"]{background:#3b3f7a!important;border-color:#9da5ff!important}' +
     '.viewer-bar button.ep-rot{white-space:nowrap}' +
+    '#epOffline{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:12px 14px;border:1px solid var(--warn,#dcae5c);border-radius:8px;background:color-mix(in srgb,var(--warn,#dcae5c) 10%,transparent);color:var(--text,#e9e8e6);font-size:14px;line-height:1.4}' +
+    '#epOffline[hidden]{display:none}#epOffline span{flex:1}#epOffline small{color:var(--muted,#8d8b87);font-size:12px}' +
+    '#epOffline button{flex:none;min-height:40px;padding:0 14px;border:0;border-radius:8px;background:var(--warn,#dcae5c);color:#111;font-weight:700;white-space:nowrap}' +
     '.ep-chat-ov{position:absolute;left:1%;top:12.5%;display:flex;gap:.35em;z-index:2;pointer-events:none}' +
     '.ep-chat-ov[hidden]{display:none}' +
     '.ep-chat-ov button{pointer-events:auto;min-height:0;margin:0;padding:.15em .45em;border:1px solid rgba(200,168,90,.85);border-radius:.25em;background:rgba(0,0,0,.6);color:#ffd75e;font:600 1em/1.15 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
@@ -694,6 +697,33 @@
     wrapped.__ep = 1;
     try { window.renderDevice = wrapped; } catch (e) { }
   }
+
+  // ===== 상태 화면: epicro 가 모두 끊겼으면 [백업 원격 열기] 안내 (크롬 원격 데스크톱으로 PC 를 직접 봄) =====
+  // 사이트 값: devices(기기 목록), liveAt(마지막 소식), 20초 넘게 소식이 없으면 끊김으로 봄 (사이트와 같은 기준)
+  function epicroAllOffline() {
+    try {
+      if (typeof devices === 'undefined' || typeof loggedIn === 'undefined' || !loggedIn || !devices.size) return false;
+      var any = false;
+      devices.forEach(function (e) { if (e && e.live && Date.now() - e.liveAt < 20000) any = true; });
+      return !any;
+    } catch (e) { return false; }
+  }
+  function watchOffline() {
+    var list = document.getElementById('devices');
+    if (!list) return;
+    var box = document.getElementById('epOffline');
+    var show = epicroAllOffline();
+    if (!show) { if (box) box.hidden = true; return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'epOffline';
+      box.innerHTML = '<span><b>epicro 연결 끊김</b><br><small>PC 의 epicro 가 꺼졌거나 인터넷이 끊겼을 수 있습니다</small></span><button type="button">백업 원격 열기</button>';
+      box.querySelector('button').addEventListener('click', function () { try { console.log('__ep:crd'); } catch (e) { } });
+      list.parentNode.insertBefore(box, list);
+    }
+    box.hidden = false;
+  }
+  setInterval(watchOffline, 3000);
 
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
