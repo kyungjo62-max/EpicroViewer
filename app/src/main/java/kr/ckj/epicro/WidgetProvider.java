@@ -97,7 +97,7 @@ public class WidgetProvider extends AppWidgetProvider {
     private static volatile boolean lastAllOff;      // 지난번에 켜진 PC 가 하나도 없었음
     private static volatile String lastGood;         // 마지막으로 받은 상태 (아이템 목록은 뺀 것)
     private static volatile long lastGoodAt;         // 그때 시각 (ms)
-    private static final long MIN_GAP = 20_000L, OFF_GAP = 5 * 60_000L, AFK_GAP = 5 * 60_000L;
+    private static final long MIN_GAP = 20_000L, OFF_GAP = 5 * 60_000L;
 
     /** 위젯이 있으면 상태를 새로 받아 모든 위젯을 그림 (어디서 불러도 됨). 1분 갱신처럼 자동으로 부를 때 */
     static void refresh(Context ctx) { refresh(ctx, false); }
@@ -105,13 +105,12 @@ public class WidgetProvider extends AppWidgetProvider {
     /** force = 사용자가 ⟳ 를 누르거나 창을 고르는 등 지금 바로 (간격 제한 무시) */
     static void refresh(Context ctx, boolean force) {
         Context c = ctx.getApplicationContext();
-        boolean widgets = hasWidgets(c), afk = AfkAlarm.enabled(c);
-        if (!widgets && !afk) return; // 위젯도 잠수 방지 알림도 없으면 받을 이유 없음
+        if (!hasWidgets(c)) return;
         if (!force && MainActivity.visible) return; // 앱 화면을 보는 중: 같은 걸 받으니 건너뜀 (앱에서 나갈 때 한 번 갱신)
         SharedPreferences sp = c.getSharedPreferences("widget", Context.MODE_PRIVATE);
         if (sp.getBoolean("need_login", false)) return; // 로그인 풀림: 앱을 열 때까지 쉼 (헛요청 반복 안 함)
         long now = SystemClock.elapsedRealtime();
-        long gap = !widgets ? AFK_GAP : lastAllOff ? OFF_GAP : MIN_GAP; // 위젯 없이 잠수 방지 알림만이면 5분에 한 번
+        long gap = lastAllOff ? OFF_GAP : MIN_GAP;
         if (!force && lastFetch != 0 && now - lastFetch < gap) return;
         if (!busy.compareAndSet(false, true)) return; // 이미 받는 중
         lastFetch = now;
@@ -129,7 +128,7 @@ public class WidgetProvider extends AppWidgetProvider {
                         data = slim(new JSONArray(r[1]));
                         lastGood = data.toString();
                         lastGoodAt = System.currentTimeMillis();
-                        AfkAlarm.update(c, data); // 잠수 방지 마감도 같이 갱신
+                        AfkAlarm.update(c, data); // 받은 김에 잠수 방지 마감도 갱신 (추가 요청 없음)
                     }
                 } catch (Exception ignored) { }
                 if (data == null && msg == null) {
@@ -137,7 +136,7 @@ public class WidgetProvider extends AppWidgetProvider {
                     if (lastGood != null) { data = new JSONArray(lastGood); stale = true; }
                     else msg = "불러오지 못했습니다 (⟳ 로 다시)";
                 }
-                if (widgets) drawAll(c, data, msg, stale);
+                drawAll(c, data, msg, stale);
             } catch (Exception ignored) {
             } finally { busy.set(false); }
         });

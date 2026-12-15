@@ -17,13 +17,14 @@ import org.json.JSONObject;
 /**
  * 잠수 방지 알림: 각 창의 잠수 방지 마감(사이트 afkDeadline) 5분·3분·1분 전에 알림.
  * 마감 시각에 맞춰 알람을 걸고, 울릴 때 사이트에서 다시 받아 마감이 그대로인지 확인한 뒤 알림 (게임에서 시간을 늘렸으면 다시 예약만).
- * 화면이 꺼져 있어도 새 판의 마감을 놓치지 않게 30분마다 한 번 확인.
+ * 새 판은 잠수 방지가 72시간부터라, 마감을 알면 그 알람이 새 판보다 먼저 울려 다시 확인됨 → 따로 자주 볼 필요 없음.
+ * 아무 마감도 모를 때를 위해 하루에 한 번만 확인.
  */
 public class AfkAlarm extends BroadcastReceiver {
     static final String ACT_MARK = "kr.ckj.epicro.AFK_MARK", ACT_CHECK = "kr.ckj.epicro.AFK_CHECK";
     private static final String PREFS = "afk", CH = "afk_v1";
     private static final int[] MARKS = {5, 3, 1}; // 분
-    private static final long CHECK_EVERY = 30 * 60_000L, EARLY = 30_000L;
+    private static final long CHECK_EVERY = 24 * 3600_000L, EARLY = 30_000L;
 
     static boolean enabled(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("on", true); }
 
@@ -73,7 +74,7 @@ public class AfkAlarm extends BroadcastReceiver {
         return out;
     }
 
-    /** 아직 안 보낸 알림 중 가장 이른 시각에 정확한 알람, 그리고 30분 주기 확인 */
+    /** 아직 안 보낸 알림 중 가장 이른 시각에 정확한 알람, 그리고 하루 한 번 확인 */
     private static void schedule(Context c, JSONArray panes) {
         SharedPreferences sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
@@ -171,7 +172,7 @@ public class AfkAlarm extends BroadcastReceiver {
         } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST AFK FAIL " + e); }
     }
 
-    // ── 알람 (0 = 알림 단계, 정확히 · 1 = 30분 확인, 대충) ──
+    // ── 알람 (0 = 알림 단계, 정확히 · 1 = 하루 한 번 확인, 대충) ──
 
     private static PendingIntent pending(Context c, int which) {
         Intent i = new Intent(c, AfkAlarm.class).setAction(which == 0 ? ACT_MARK : ACT_CHECK);
