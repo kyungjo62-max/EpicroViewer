@@ -195,7 +195,7 @@ public class Updater {
                     .setPositiveButton("Obtainium 받기", (d, w) -> downloadObtainium())
                     .setNegativeButton("닫기", null);
         } else {
-            b.setMessage("Obtainium이 깔려 있어요.\n[이 앱 추가] → Obtainium에서 [가져오기]를 누르면 끝이에요.\n\n"
+            b.setMessage("Obtainium이 깔려 있어요.\n[이 앱 추가] → Obtainium의 '앱 가져오기' 창에서 [계속]을 누르면 끝이에요.\n\n"
                     + "앱 안의 업데이트 창·알림: " + (on ? "꺼짐 (Obtainium이 알려 줌)" : "켜짐 (추가하면 저절로 꺼짐)"))
                     .setPositiveButton("이 앱 추가", (d, w) -> {
                         try {
