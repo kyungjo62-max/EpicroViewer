@@ -55,7 +55,7 @@ public class Updater {
 
     /** 릴리스 목록을 받아 지금보다 새 버전 정리 (네트워크: 따로 스레드에서) */
     static Latest fetch(android.content.Context c) throws Exception {
-        JSONArray list = new JSONArray(new String(get(API), "UTF-8"));
+        JSONArray list = new JSONArray(releases(c));
         prefs(c).edit().putLong("upd_checked", System.currentTimeMillis()).apply(); // 받아 왔을 때만 기록 (망이 없어 실패하면 다음에 다시)
         int current = BuildConfig.VERSION_CODE;
         Latest l = new Latest();
@@ -77,6 +77,33 @@ public class Updater {
             }
         }
         return l;
+    }
+
+    private static final Object RELEASES_LOCK = new Object(); // 앱 화면·알림 서비스가 동시에 확인해도 파일이 엉키지 않게
+
+    /**
+     * 릴리스 목록 (JSON). 지난번 응답 표시(ETag)를 보내 "바뀌었나?"만 물음 →
+     * 안 바뀌었으면(304) 저장해 둔 목록을 씀: GitHub 의 시간당 확인 한도에 세지 않고 데이터도 거의 안 씀
+     */
+    static String releases(android.content.Context c) throws Exception {
+        synchronized (RELEASES_LOCK) {
+            java.io.File f = new java.io.File(c.getFilesDir(), "releases.json");
+            String etag = f.exists() ? prefs(c).getString("upd_etag", null) : null;
+            HttpURLConnection h = connect(API, etag);
+            try {
+                int code = h.getResponseCode();
+                if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST releases HTTP " + code + (etag != null ? " (etag)" : ""));
+                if (code == 304 && f.exists()) return new String(readAll(new java.io.FileInputStream(f)), "UTF-8");
+                if (code / 100 != 2) throw new Exception("HTTP " + code);
+                byte[] body = readAll(h.getInputStream());
+                java.io.File tmp = new java.io.File(c.getFilesDir(), "releases.json.tmp");
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) { o.write(body); }
+                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
+                String tag = h.getHeaderField("ETag");
+                prefs(c).edit().putString("upd_etag", tag).apply();
+                return new String(body, "UTF-8");
+            } finally { h.disconnect(); }
+        }
     }
 
     static android.content.SharedPreferences prefs(android.content.Context c) {
@@ -153,16 +180,43 @@ public class Updater {
     static final String OBT_RELEASES = "https://api.github.com/repos/ImranR98/Obtainium/releases/latest";
     static final String OBT_PAGE = "https://github.com/ImranR98/Obtainium/releases/latest";
 
-    /** Obtainium(또는 같은 링크를 받는 갈래 앱)이 깔려 있나 */
-    static boolean obtainiumInstalled(android.content.Context c) {
-        try {
-            return c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("obtainium://add/x")), 0) != null;
-        } catch (Exception e) { return false; }
+    static final String[] OBT_PKGS = {"dev.imranr.obtainium", "dev.imranr.obtainium.fdroid"}; // 공식 Obtainium (GitHub 판 · F-Droid 판)
+
+    static boolean isObtainium(String pkg) {
+        if (pkg == null) return false;
+        for (String p : OBT_PKGS) if (p.equals(pkg)) return true;
+        return false;
     }
 
-    /** Obtainium 에 맡겼으면 앱 안의 업데이트 창·알림은 쉼 (Obtainium 을 지우면 저절로 다시 켜짐) */
+    /** 깔려 있는 공식 Obtainium 의 패키지 이름 (없으면 null). obtainium:// 링크를 받는 다른 앱은 무시 */
+    static String obtainiumPkg(android.content.Context c) {
+        try {
+            for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(
+                    new Intent(Intent.ACTION_VIEW, Uri.parse("obtainium://add/x")), 0)) {
+                if (r.activityInfo != null && isObtainium(r.activityInfo.packageName)) return r.activityInfo.packageName;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    static boolean obtainiumInstalled(android.content.Context c) { return obtainiumPkg(c) != null; }
+
+    /** 이 앱을 마지막으로 설치(업데이트)한 앱 */
+    static String installer(android.content.Context c) {
+        try {
+            android.content.pm.PackageManager pm = c.getPackageManager();
+            if (Build.VERSION.SDK_INT >= 30) return pm.getInstallSourceInfo(c.getPackageName()).getInstallingPackageName();
+            return pm.getInstallerPackageName(c.getPackageName());
+        } catch (Exception e) { return null; }
+    }
+
+    /**
+     * Obtainium 이 업데이트를 맡고 있나 = 이 앱을 마지막으로 설치한 게 Obtainium.
+     * 그러면 앱 안의 업데이트 창·알림은 쉼 (Obtainium 에서 취소했거나 크롬으로 다시 깔면 저절로 다시 켜짐).
+     * [앱 안 알림도 받기]를 골랐으면 같이 받음
+     */
     static boolean viaObtainium(android.content.Context c) {
-        return prefs(c).getBoolean("upd_obt", false) && obtainiumInstalled(c);
+        return isObtainium(installer(c)) && !prefs(c).getBoolean("upd_inapp", false);
     }
 
     /** Obtainium 에 이 앱 등록 링크: 버전은 빌드 번호(= 릴리스 태그 숫자)로 맞춤 */
@@ -186,28 +240,30 @@ public class Updater {
     /** ⋮ 메뉴 [자동 업데이트 (Obtainium)] */
     void showObtainium() {
         if (act.isFinishing() || act.isDestroyed()) return;
-        boolean has = obtainiumInstalled(act), on = prefs(act).getBoolean("upd_obt", false);
+        String pkg = obtainiumPkg(act);
+        boolean managed = isObtainium(installer(act)), both = prefs(act).getBoolean("upd_inapp", false);
         AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("자동 업데이트 (Obtainium)");
-        if (!has) {
+        if (pkg == null) {
             b.setMessage("Obtainium(무료 공개 앱)을 깔면 새 버전이 나올 때 알려 주고, 눌러서 바로 설치할 수 있어요. 안드로이드 12 이상은 저절로 설치도 돼요.\n\n"
                     + "원하는 사람만 쓰면 돼요. 안 깔아도 지금처럼 업데이트돼요.\n\n"
                     + "① [Obtainium 받기] → 받은 파일을 눌러 설치\n② 이 메뉴를 다시 열고 [이 앱 추가]")
                     .setPositiveButton("Obtainium 받기", (d, w) -> downloadObtainium())
                     .setNegativeButton("닫기", null);
         } else {
+            String state = !managed ? "켜짐 (Obtainium으로 한 번 업데이트되면 저절로 꺼짐)"
+                    : both ? "켜짐 (Obtainium과 같이 받음)" : "꺼짐 (Obtainium이 알려 줌)";
             b.setMessage("Obtainium이 깔려 있어요.\n[이 앱 추가] → Obtainium의 '앱 가져오기' 창에서 [계속]을 누르면 끝이에요.\n\n"
-                    + "앱 안의 업데이트 창·알림: " + (on ? "꺼짐 (Obtainium이 알려 줌)" : "켜짐 (추가하면 저절로 꺼짐)"))
+                    + "앱 안의 업데이트 창·알림: " + state)
                     .setPositiveButton("이 앱 추가", (d, w) -> {
                         try {
-                            act.startActivity(new Intent(Intent.ACTION_VIEW, obtainiumLink()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); // Obtainium 은 따로 열림 (돌아오면 이 앱 그대로)
-                            prefs(act).edit().putBoolean("upd_obt", true).apply();
-                            cancelNotice(act);
+                            act.startActivity(new Intent(Intent.ACTION_VIEW, obtainiumLink()).setPackage(pkg)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); // 공식 Obtainium 으로만, 따로 열림 (돌아오면 이 앱 그대로)
                         } catch (Exception e) { toast("Obtainium을 열 수 없습니다"); }
                     })
                     .setNegativeButton("닫기", null);
-            if (on) b.setNeutralButton("앱 안 알림 다시 켜기", (d, w) -> {
-                prefs(act).edit().putBoolean("upd_obt", false).apply();
-                toast("앱 안의 업데이트 창·알림을 다시 켰어요");
+            if (managed) b.setNeutralButton(both ? "앱 안 알림 끄기" : "앱 안 알림도 받기", (d, w) -> {
+                prefs(act).edit().putBoolean("upd_inapp", !both).apply();
+                toast(both ? "앱 안의 업데이트 창·알림을 껐어요 (Obtainium이 알려 줌)" : "앱 안의 업데이트 창·알림도 받아요");
             });
         }
         b.show();
@@ -311,7 +367,8 @@ public class Updater {
         return h.equals("github.com") || h.equals("api.github.com") || h.endsWith(".githubusercontent.com");
     }
 
-    private static HttpURLConnection open(String url) throws Exception {
+    /** GitHub 에만 연결 (넘겨주기 뒤 주소도 확인). 응답 코드 확인은 부르는 쪽에서 */
+    private static HttpURLConnection connect(String url, String etag) throws Exception {
         URL u = new URL(url);
         if (!trusted(u)) throw new Exception("허용되지 않은 주소");
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
@@ -320,21 +377,31 @@ public class Updater {
         c.setReadTimeout(30000);
         c.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream");
         c.setRequestProperty("User-Agent", "EpicroViewer");
-        int code = c.getResponseCode();
-        if (!trusted(c.getURL())) { c.disconnect(); throw new Exception("허용되지 않은 주소"); }
-        if (code / 100 != 2) throw new Exception("HTTP " + code);
+        if (etag != null) c.setRequestProperty("If-None-Match", etag);
+        try {
+            c.getResponseCode();
+            if (!trusted(c.getURL())) throw new Exception("허용되지 않은 주소");
+        } catch (Exception e) { c.disconnect(); throw e; }
         return c;
     }
 
     private static byte[] get(String url) throws Exception {
-        HttpURLConnection c = open(url);
-        try (InputStream in = c.getInputStream()) {
+        HttpURLConnection c = connect(url, null);
+        try {
+            int code = c.getResponseCode();
+            if (code / 100 != 2) throw new Exception("HTTP " + code); // 실패 응답이어도 아래 finally 에서 연결을 닫음
+            return readAll(c.getInputStream());
+        } finally { c.disconnect(); }
+    }
+
+    private static byte[] readAll(InputStream in) throws Exception {
+        try (InputStream i = in) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
-            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            while ((n = i.read(buf)) > 0) b.write(buf, 0, n);
             return b.toByteArray();
-        } finally { c.disconnect(); }
+        }
     }
 
     private void toast(String m) {

@@ -631,7 +631,10 @@ public class MainActivity extends Activity {
             java.util.TreeMap<Integer, String> m = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
             m.put(BuildConfig.VERSION_CODE + 1, "## 시험\n- 새 버전 알림 모양 확인용\n- 두 번째 항목");
             Updater.notice(this, BuildConfig.VERSION_CODE + 1, "https://github.com/" + Updater.REPO, Updater.changes(m));
-            android.util.Log.i("epicro", "SELFTEST OBT link " + Updater.obtainiumLink() + " installed=" + Updater.obtainiumInstalled(this));
+            android.util.Log.i("epicro", "SELFTEST OBT link " + Updater.obtainiumLink() + " installed=" + Updater.obtainiumInstalled(this)
+                    + " installer=" + Updater.installer(this) + " via=" + Updater.viaObtainium(this));
+            android.content.Context app = getApplicationContext();
+            new Thread(() -> { try { Updater.fetch(app); Updater.fetch(app); } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST releases fail " + e); } }).start();
         }
         // 위젯 [원격 시작]
         String key = i.getStringExtra(WidgetProvider.EXTRA_REMOTE);
