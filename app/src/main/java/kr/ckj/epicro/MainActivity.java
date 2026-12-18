@@ -232,15 +232,16 @@ public class MainActivity extends Activity {
             web.restoreState(savedInstanceState);
         } else if (hasJoinUrl()) {
             web.loadUrl(STATUS_URL);
-        } else if (introSeen()) {
-            askJoinUrl(); // 처음이면 앱 안내를 읽은 뒤에
         }
+        // 화면이 다시 만들어져도(설정 바뀜 등) 안내·키 링크 창이 사라지지 않게 매번 확인
+        if (!introSeen()) showIntro(true); // 처음이면 앱 안내를 읽은 뒤에 배터리·키 링크
+        else if (!hasJoinUrl()) askJoinUrl();
 
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         handler.postDelayed(pageAlertTask, PAGE_ALERT_MS);
         if (savedInstanceState == null) {
             updater.check(false);
-            if (introSeen()) askBatteryExemption(false); else showIntro(true);
+            if (introSeen()) askBatteryExemption(false);
         }
         handleIntent(getIntent());
     }
