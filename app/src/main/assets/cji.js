@@ -142,7 +142,9 @@
     '.ep-arow{display:flex;align-items:center;gap:10px;min-height:48px}.ep-arow .macro-state{flex:1;font-variant-numeric:tabular-nums}' +
     '.ep-arow select{min-height:36px;padding:0 8px;border:1px solid #3a3d6e;border-radius:8px;background:#1f2024;color:#f0eee9;font-size:14px}.ep-arow select[hidden]{display:none}' +
     '.ep-auto-pill{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #6e3a3a;border-radius:999px;background:rgba(92,43,43,.92);color:#fff;font:600 14px/1.2 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
-    '.ep-auto-pill[hidden]{display:none}.ep-auto-pill b{font-variant-numeric:tabular-nums}' +
+    '.ep-auto-pill[hidden],.ep-auto-pill button[hidden]{display:none}.ep-auto-pill b{font-variant-numeric:tabular-nums}' +
+    '.ep-auto-pill button{all:unset;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.14);cursor:pointer}.ep-auto-pill button:active{background:rgba(255,255,255,.28)}' +
+    '.ep-auto-pill.paused{border-color:#6a6d80;background:rgba(40,42,52,.94)}.ep-auto-pill.paused .go{background:#2b2e5c;border:1px solid #3a3d6e}' +
     '.ep-qhead{margin:6px 0 0;font-size:13px;font-weight:700;color:#9aa0a6}.ep-cellq{margin-top:6px;padding-top:6px;border-top:1px solid #3c4043}.viewer-quality .viewer-dialog-box{max-height:calc(100% - 32px);overflow-y:auto}' +
     '@media (orientation: portrait){.viewer-bar{gap:5px;padding-left:6px;padding-right:6px}.viewer-bar>button{padding:0 10px}.viewer-bar>button.viewer-kb{min-width:44px}}' +
     '.ep-rotmenu{position:fixed;z-index:2147483647;display:flex;flex-direction:column;gap:4px;padding:6px;background:#1f2233;border:1px solid #444a66;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.5)}' +
@@ -288,31 +290,56 @@
     if (ov.__fs !== fs) { ov.__fs = fs; ov.style.fontSize = fs + 'px'; }
   }
 
-  // ===== 오토 마우스 ([매크로] 메뉴): 왼쪽 클릭을 고른 횟수만큼 하고 저절로 꺼짐. PC 마우스가 지금 있는 자리를 누름 =====
+  // ===== 오토 마우스 ([매크로] 메뉴): 시작할 때 마우스 자리를 기억해 그 자리만 고른 횟수만큼 왼쪽 클릭, 다 하면 저절로 꺼짐 =====
+  // 앱을 나가거나·원격이 끊기거나·보는 화면이 바뀌면 일시정지 → 사람이 [▶ 계속] 을 눌러야 이어서 (같은 창·같은 화면에서만)
   var AUTO_COUNTS = [100, 300, 500, 1000], AUTO_MS = 50; // 0.05초마다 → 100번 5초 · 1000번 50초
-  var auto = null, autoPick = 0; // auto: { v, n, done, timer } · autoPick: 고른 횟수 (한 번 읽어 둠)
+  var auto = null, autoPick = 0; // auto: { key, screen, pos, n, done, timer, paused } · autoPick: 고른 횟수 (한 번 읽어 둠)
   /** 고른 횟수 (기억, 처음엔 100) */
   function autoN() {
     if (!autoPick) { try { autoPick = +localStorage.getItem('epAutoN'); } catch (e) { } if (AUTO_COUNTS.indexOf(autoPick) < 0) autoPick = 100; }
     return autoPick;
   }
-  /** 도는 중 0.05초마다: 횟수 글자만 바꿈 (메뉴 줄·버튼은 시작·끝날 때만 다시 그림) */
-  function autoProgress() {
-    var st = auto.done + ' / ' + auto.n;
-    document.querySelectorAll('.ep-arow .macro-state, .ep-auto-pill b').forEach(function (e) { e.textContent = st; });
-  }
+  /** 보고 있는 화면 이름 (창 1 · 모니터 이름, 단추가 없으면 '') */
+  function screenName(el) { var b = el && el.querySelector('.viewer-screens button[aria-pressed="true"]'); return b ? (b.textContent || '').trim() : ''; }
+  function paneName(key) { var i = +String(key || '').split(':').pop(); return isFinite(i) ? '창 ' + (i + 1) : '그 창'; }
   function autoRender() {
-    var on = !!auto, n = on ? auto.n : autoN(), st = on ? auto.done + ' / ' + n : '왼쪽 클릭';
+    var st = !auto ? 'off' : auto.paused ? 'paused' : 'on', n = auto ? auto.n : autoN(), prog = auto ? auto.done + ' / ' + n : '';
     document.querySelectorAll('.ep-arow').forEach(function (row) {
       var s = row.querySelector('.macro-state'), sel = row.querySelector('select'), b = row.querySelector('button');
-      s.textContent = st; s.classList.toggle('on', on); s.classList.toggle('muted', !on);
-      sel.hidden = on; if (+sel.value !== n) sel.value = String(n);
-      b.textContent = on ? '중지' : '시작'; b.classList.toggle('stop', on);
+      s.textContent = st === 'off' ? '왼쪽 클릭' : st === 'paused' ? '일시정지 ' + prog : prog;
+      s.classList.toggle('on', st === 'on'); s.classList.toggle('muted', st !== 'on');
+      sel.hidden = st !== 'off'; if (+sel.value !== n) sel.value = String(n);
+      b.textContent = st === 'on' ? '중지' : st === 'paused' ? '계속' : '시작'; b.classList.toggle('stop', st === 'on');
     });
     document.querySelectorAll('.ep-auto-pill').forEach(function (p) {
-      p.hidden = !on;
-      if (on) p.querySelector('b').textContent = st;
+      p.hidden = st === 'off';
+      p.classList.toggle('paused', st === 'paused');
+      p.querySelector('.lbl').textContent = st === 'paused' ? '일시정지' : '오토 마우스';
+      p.querySelector('b').textContent = prog;
+      p.querySelector('.go').hidden = st !== 'paused';
     });
+  }
+  /** 도는 중 0.05초마다: 횟수 글자만 바꿈 (메뉴 줄·버튼은 상태가 바뀔 때만 다시 그림) */
+  function autoProgress() {
+    var t = auto.done + ' / ' + auto.n;
+    document.querySelectorAll('.ep-arow .macro-state, .ep-auto-pill b').forEach(function (e) { e.textContent = t; });
+  }
+  /** 지금 이어서 누를 수 있는지: '' = 됨, 아니면 까닭 */
+  function autoBlock() {
+    var v = viewer();
+    if (window.__epBg === true) return 'bg';
+    if (!v || !v.control) return 'off';
+    if (v.key !== auto.key) return 'key';
+    if (v.el && v.el.hidden) return 'hidden';
+    if (screenName(v.el) !== auto.screen) return 'screen';
+    return '';
+  }
+  var AUTO_PAUSE = { bg: '앱을 나가 일시정지했습니다', off: '원격이 끊겨 일시정지했습니다', key: '다른 창 원격이라 일시정지했습니다', hidden: '원격 화면을 벗어나 일시정지했습니다', screen: '보는 화면이 바뀌어 일시정지했습니다' };
+  function autoPause(why) {
+    if (!auto || auto.paused) return;
+    clearInterval(auto.timer); auto.timer = null; auto.paused = true;
+    autoRender();
+    if (why && why !== 'bg') toast('오토 마우스 ' + AUTO_PAUSE[why] + ' ([▶ 계속] 으로 이어서)');
   }
   function autoStop(msg) {
     if (!auto) return;
@@ -320,20 +347,47 @@
     autoRender();
     if (msg) toast(msg);
   }
-  function autoStart() {
-    if (auto || !canSend()) return;
-    var v = viewer(), n = autoN();
-    auto = { v: v, n: n, done: 0, timer: setInterval(function () {
-      var cur = viewer();
-      if (!auto) return;
-      if (cur !== auto.v || !cur.control) { autoStop('원격 조작이 끊겨 오토 마우스를 멈췄습니다'); return; }
-      try { sendRaw({ t: 'click', b: 0 }); } catch (e) { }
+  function autoRun() {
+    clearInterval(auto.timer);
+    auto.paused = false;
+    auto.timer = setInterval(function () {
+      if (!auto || auto.paused) return;
+      var why = autoBlock();
+      if (why) { autoPause(why); return; }
+      var v = viewer();
+      try {
+        if (auto.pos) { // 기억한 자리로 옮긴 뒤 누름 (그사이 커서가 움직였어도)
+          if (v.cursor) { v.cursor.x = auto.pos.x; v.cursor.y = auto.pos.y; }
+          sendRaw({ t: 'move', x: auto.pos.x, y: auto.pos.y });
+        }
+        sendRaw({ t: 'click', b: 0 });
+      } catch (e) { }
       auto.done++;
       if (auto.done >= auto.n) { autoStop('오토 마우스 끝 (' + auto.n + '번)'); return; }
       autoProgress();
-    }, AUTO_MS) };
+    }, AUTO_MS);
     autoRender();
-    toast('오토 마우스: 왼쪽 클릭 ' + n + '번 시작');
+  }
+  function autoStart() {
+    if (auto || !canSend()) return;
+    var v = viewer(), c = v.cursor;
+    auto = {
+      key: v.key, screen: screenName(v.el), n: autoN(), done: 0, timer: null, paused: false,
+      pos: c && isFinite(c.x) && isFinite(c.y) ? { x: +(+c.x).toFixed(4), y: +(+c.y).toFixed(4) } : null
+    };
+    autoRun();
+    toast('오토 마우스: 지금 마우스 자리를 ' + auto.n + '번 누릅니다');
+  }
+  /** [▶ 계속]: 시작한 창·화면에서만 */
+  function autoResume() {
+    if (!auto || !auto.paused) return false;
+    var why = autoBlock();
+    if (why === 'key') { toast(paneName(auto.key) + ' 원격에서 계속할 수 있습니다'); return false; }
+    if (why === 'screen') { toast('[' + (auto.screen || '처음 화면') + '] 화면으로 바꾼 뒤 계속해 주세요'); return false; }
+    if (why) { toast('원격 조작이 될 때 계속할 수 있습니다'); return false; }
+    autoRun();
+    toast('오토 마우스 계속 (' + auto.done + ' / ' + auto.n + ')');
+    return true;
   }
   /** 영상 조작(클릭·드래그)으로 넘어가지 않게 막음 */
   function shield(el) {
@@ -359,8 +413,8 @@
       });
       row.querySelector('button').addEventListener('click', function (e) {
         e.stopPropagation(); // 사이트 매크로 처리로 넘기지 않음 (PC 에 모르는 명령이 가지 않게)
-        if (auto) { autoStop('오토 마우스 중지'); return; }
-        autoStart();
+        if (auto && !auto.paused) { autoStop('오토 마우스 중지'); return; }
+        if (auto ? !autoResume() : (autoStart(), !auto)) return;
         // 사이트 매크로처럼 누르면 메뉴를 닫음 (게임 화면이 보이게)
         mp.hidden = true;
         var mb = viewerEl.querySelector('.viewer-macro'); if (mb) mb.setAttribute('aria-pressed', 'false');
@@ -372,12 +426,14 @@
       made = true;
       var p = document.createElement('div');
       p.className = 'ep-auto-pill'; p.hidden = true;
-      p.innerHTML = '<span>오토 마우스</span><b></b><span>■ 중지</span>';
+      p.innerHTML = '<span class="lbl">오토 마우스</span><b></b><button type="button" class="go" hidden>▶ 계속</button><button type="button" class="end">■ 중지</button>';
       shield(p);
-      p.addEventListener('click', function (e) { e.stopPropagation(); autoStop('오토 마우스 중지'); });
+      p.addEventListener('click', function (e) { e.stopPropagation(); });
+      p.querySelector('.go').addEventListener('click', function () { autoResume(); });
+      p.querySelector('.end').addEventListener('click', function () { autoStop('오토 마우스 중지'); });
       area.appendChild(p);
     }
-    if (auto) { var v = viewer(); if (v !== auto.v || !(v && v.control)) autoStop('원격 조작이 끊겨 오토 마우스를 멈췄습니다'); }
+    if (auto && !auto.paused) { var why = autoBlock(); if (why) autoPause(why); }
     if (made) autoRender(); // 새로 붙였을 때만 (0.5초마다 화면을 다시 쓰지 않게)
   }
 
@@ -776,6 +832,7 @@
     var bg = window.__epBg === true, vid = v.el && v.el.querySelector('video');
     if (bg && !v.__epPaused) {
       v.__epPaused = true;
+      autoPause('bg'); // 오토 마우스는 일시정지 (돌아와서 [▶ 계속])
       releaseEverything(); // 홈으로 나가면 손을 뗀 것과 같음 (누른 채 나가 뗌이 안 간 키 포함)
       if (v.statsTimer) { clearInterval(v.statsTimer); v.statsTimer = null; }
       try { if (vid) vid.pause(); } catch (e) { }
