@@ -751,12 +751,15 @@ public class MainActivity extends Activity {
     }
 
     // ---- 앱 안내 (처음 한 번 + 메뉴 [앱 안내 · 약관]): 앱이 하는 일·보내는 정보·업데이트·지우기 ----
-    private boolean introSeen() { return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("intro_seen", false); }
+    // 안내 내용이 크게 바뀌면 번호를 올려 한 번 더 보여 줌 (2: 개인 제작 비공식 앱 표시·앱 개인정보 안내)
+    private static final int INTRO_VER = 2;
+    private boolean introSeen() { return getSharedPreferences(PREFS, MODE_PRIVATE).getInt("intro_ver", 0) >= INTRO_VER; }
 
     private static final String[][] INTRO = {
+            {"\uD83D\uDC64", "개인이 만든 비공식 앱", "이에요. epicro 사이트·제작자와는 관계없어요"},
             {"\uD83D\uDCF1", "epicro.kr 화면", "을 앱으로 보여 줘요 (원격·매크로·위젯)"},
             {"\uD83D\uDD14", "알림 바로 받기", " — 백그라운드에서 연결을 유지해요. 알림창의 \"epicro 알림 받는 중\"이 그 표시 (Mozilla 공개 푸시 서버 경유). 메뉴에서 끌 수 있어요"},
-            {"\uD83D\uDD12", "보내는 정보", "는 epicro.kr 로그인으로 사이트에 하는 요청뿐. 키 링크는 폰에 암호화해 저장"},
+            {"\uD83D\uDD12", "개인정보", "는 따로 모으지 않아요. 앱 서버가 없고, 키 링크는 폰에 암호화해 저장"},
             {"\u2B06\uFE0F", "업데이트", "는 GitHub 에서 확인 → 바뀐 점을 보고 [업데이트]를 눌러야 설치"},
             {"\uD83D\uDD0B", "배터리 최적화 제외", "는 원격·알림이 끊기지 않게 부탁하는 것. 폰 설정에서 언제든 되돌리기"},
             {"\uD83D\uDDD1\uFE0F", "지우기", "는 보통 앱처럼, 남는 것 없음"},
@@ -773,13 +776,13 @@ public class MainActivity extends Activity {
             sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, sb.length(), 0);
             sb.append(r[2]);
         }
-        // 약관 두 문서는 글자를 누르면 브라우저로 (앱 화면은 그대로)
+        // 문서는 글자를 누르면 브라우저로 (앱 화면은 그대로). 이 앱 것과 사이트 것을 나눠 표시
         sb.append("\n\n\uD83D\uDCC4  ");
-        int t1 = sb.length(); sb.append("이용약관");
-        sb.setSpan(new android.text.style.URLSpan("https://epicro.kr/terms.html"), t1, sb.length(), 0);
-        sb.append("  ·  ");
-        int t2 = sb.length(); sb.append("개인정보처리방침");
-        sb.setSpan(new android.text.style.URLSpan("https://epicro.kr/privacy.html"), t2, sb.length(), 0);
+        link(sb, "이 앱 개인정보 안내", "https://github.com/" + Updater.REPO + "/blob/main/PRIVACY.md");
+        sb.append("\n\uD83C\uDF10  epicro 사이트 ");
+        link(sb, "이용약관", "https://epicro.kr/terms.html");
+        sb.append(" · ");
+        link(sb, "개인정보처리방침", "https://epicro.kr/privacy.html");
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle(first ? "epicro 상태 앱은 이렇게 동작해요" : "앱 안내")
                 .setMessage(sb)
@@ -787,13 +790,20 @@ public class MainActivity extends Activity {
                 .setPositiveButton(first ? "확인했어요" : "닫기", (dd, w) -> {
                     if (!first) return;
                     // 읽었으면 다시 안 뜸 (메뉴 [앱 안내 · 약관]에서 다시 볼 수 있음) → 이어서 배터리·키 링크
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("intro_seen", true).apply();
-                    askBatteryExemption(false);
+                    boolean firstEver = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("intro_ver", 0) == 0 && !getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("intro_seen", false);
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("intro_ver", INTRO_VER).remove("intro_seen").apply();
+                    if (firstEver) askBatteryExemption(false); // 안내를 처음 읽을 때만 (내용이 바뀌어 다시 본 거면 안 물음)
                     if (!hasJoinUrl()) askJoinUrl();
                 })
                 .show();
         android.widget.TextView tv = d.findViewById(android.R.id.message);
         if (tv != null) tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+    }
+
+    private static void link(android.text.SpannableStringBuilder sb, String text, String url) {
+        int st = sb.length();
+        sb.append(text);
+        sb.setSpan(new android.text.style.URLSpan(url), st, sb.length(), 0);
     }
 
     private void openWaitChannelSettings() {
