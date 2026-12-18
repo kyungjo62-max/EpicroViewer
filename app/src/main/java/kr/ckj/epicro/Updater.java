@@ -2,14 +2,10 @@ package kr.ckj.epicro;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.PendingIntent;
 import android.content.Intent;
-import android.content.pm.PackageInstaller;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.Settings;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -17,18 +13,16 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * GitHub Releases 최신 버전 확인 → 새 버전이면 APK 받아서 설치.
+ * GitHub Releases 최신 버전 확인 → 새 버전이면 바뀐 점을 보여 주고, [업데이트]는 브라우저로 APK 받기 (설치는 사용자가 직접).
  * 릴리스 태그 형식: v{versionCode}  (예: v12)
  */
 public class Updater {
 
     static final String REPO = "kyungjo62-max/EpicroViewer";
-    static final String ACTION_INSTALL_STATUS = "kr.ckj.epicro.INSTALL_STATUS";
     // 최근 릴리스 목록 (새 버전 찾기 + 건너뛴 버전들의 바뀐 점까지 한 번에)
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=15";
 
@@ -146,61 +140,14 @@ public class Updater {
                 .show();
     }
 
+    /** [업데이트]: 앱이 직접 설치하지 않고 크롬(기본 브라우저)으로 APK 를 받게 함 → 받은 파일을 눌러 사용자가 설치 */
     private void startDownload(String url) {
-        if (Build.VERSION.SDK_INT >= 26 && !act.getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(act, "이 앱의 '출처를 알 수 없는 앱 설치'를 허용한 뒤 다시 시도하세요", Toast.LENGTH_LONG).show();
-            act.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + act.getPackageName())));
-            return;
-        }
-        toast("다운로드 중…");
-        new Thread(() -> {
-            try {
-                PackageInstaller pi = act.getPackageManager().getPackageInstaller();
-                PackageInstaller.SessionParams params =
-                        new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                int id = pi.createSession(params);
-                boolean committed = false;
-                try (PackageInstaller.Session s = pi.openSession(id)) {
-                    HttpURLConnection c = open(url);
-                    try (InputStream in = c.getInputStream();
-                         OutputStream out = s.openWrite("epicro.apk", 0, -1)) {
-                        byte[] buf = new byte[64 * 1024];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                        s.fsync(out);
-                    } finally { c.disconnect(); }
-
-                    Intent cb = new Intent(act, MainActivity.class).setAction(ACTION_INSTALL_STATUS)
-                            .putExtra(MainActivity.EXTRA_TOKEN, MainActivity.token(act));
-                    int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-                    if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
-                    PendingIntent p = PendingIntent.getActivity(act, 0, cb, flags);
-                    s.commit(p.getIntentSender());
-                    committed = true;
-                } finally {
-                    if (!committed) try { pi.abandonSession(id); } catch (Exception ignored) { } // 받다 실패한 임시 파일 정리
-                }
-            } catch (Exception e) {
-                toast("업데이트 실패: " + e.getMessage());
-            }
-        }).start();
-    }
-
-    /** MainActivity.onNewIntent 에서 호출 */
-    void onInstallStatus(Intent i) {
-        int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
-            if (confirm != null) act.startActivity(confirm);
-        } else if (status != PackageInstaller.STATUS_SUCCESS) {
-            String msg = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-            String hint = status == PackageInstaller.STATUS_FAILURE_CONFLICT
-                    || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
-                    ? "\n(서명 불일치: 기존 앱을 지우고 새로 설치해야 합니다)" : "";
-            new AlertDialog.Builder(act).setTitle("설치 실패")
-                    .setMessage((msg == null ? "" : msg) + hint)
-                    .setPositiveButton("확인", null).show();
+        try {
+            if (!trusted(new URL(url))) throw new Exception("허용되지 않은 주소");
+            act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+            toast("받기가 끝나면 알림(또는 다운로드)에서 파일을 눌러 설치하세요");
+        } catch (Exception e) {
+            toast("업데이트를 열 수 없습니다: " + e.getMessage());
         }
     }
 

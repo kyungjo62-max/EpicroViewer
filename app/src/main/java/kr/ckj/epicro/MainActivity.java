@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
     /** 화면에 떠 있는지 (이때 온 푸시 알림은 '본 것'으로) */
     static volatile boolean visible = false;
     private long lastKick; // epicro 밖 주소를 브라우저로 넘긴 때 (반복 막기)
-    /** 이 앱이 만든 intent 표시 (위젯 원격 시작·업데이트 설치 결과). 다른 앱이 흉내 내지 못하게 */
+    /** 이 앱이 만든 intent 표시 (위젯 원격 시작 등). 다른 앱이 흉내 내지 못하게 */
     static final String EXTRA_TOKEN = "ep_token";
 
     static String token(Context c) {
@@ -602,7 +602,6 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         if (i == null) return;
-        if (Updater.ACTION_INSTALL_STATUS.equals(i.getAction()) && fromUs(i)) updater.onInstallStatus(i);
         // 알림을 눌러 들어옴 → 그 알림의 사이트 화면으로 (원격 중이면 원격은 그대로 둠)
         String url = i.getStringExtra(AlertChecker.EXTRA_URL);
         if (url != null && web != null && !remoteOn && hasJoinUrl() && safePath(url) && fromUs(i)) web.loadUrl("https://epicro.kr" + url);
@@ -782,7 +781,7 @@ public class MainActivity extends Activity {
             {"\uD83D\uDCF1", "epicro.kr 화면", "을 앱으로 보여 줘요 (원격·매크로·위젯)"},
             {"\uD83D\uDD14", "알림 바로 받기", " — 백그라운드에서 연결을 유지해요. 알림창의 \"epicro 알림 받는 중\"이 그 표시 (Mozilla 공개 푸시 서버 경유). 메뉴에서 끌 수 있어요"},
             {"\uD83D\uDD12", "개인정보", "는 따로 모으지 않아요. 앱 서버가 없고, 키 링크는 폰에 암호화해 저장"},
-            {"\u2B06\uFE0F", "업데이트", "는 GitHub 에서 확인 → 바뀐 점을 보고 [업데이트]를 눌러야 설치"},
+            {"\u2B06\uFE0F", "업데이트", "는 GitHub 에서 확인 → 바뀐 점을 보고 [업데이트]를 누르면 크롬으로 받아 직접 설치"},
             {"\uD83D\uDD0B", "배터리 최적화 제외", "는 원격·알림이 끊기지 않게 부탁하는 것. 폰 설정에서 언제든 되돌리기"},
             {"\uD83D\uDDD1\uFE0F", "지우기", "는 보통 앱처럼, 남는 것 없음"},
     };
