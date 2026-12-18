@@ -110,6 +110,7 @@ public class PushService extends Service {
         try { registerReceiver(screenRx, f); } catch (Exception ignored) { }
         WidgetProvider.refresh(this);
         OldApp.sync(this); // 폰을 켰을 때 등: 예전 앱이 남아 있으면 알림
+        main.postDelayed(updTask, 5 * 60_000L); // 새 버전 확인은 서비스가 뜬 뒤 5분부터
     }
 
     @Override
@@ -148,6 +149,18 @@ public class PushService extends Service {
         }
         return START_STICKY;
     }
+
+    /** 새 버전 알림: 1시간마다 보고, 마지막 확인 뒤 6시간 지났으면 GitHub 확인 (앱을 안 열어도 새 버전을 알게) */
+    private final Runnable updTask = new Runnable() {
+        @Override public void run() {
+            if (stopping) return;
+            long last = Updater.prefs(PushService.this).getLong("upd_checked", 0);
+            if (System.currentTimeMillis() - last >= 6 * 3600_000L) {
+                new Thread(() -> Updater.backgroundCheck(PushService.this)).start();
+            }
+            main.postDelayed(this, 3600_000L);
+        }
+    };
 
     @Override
     public void onDestroy() {

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
@@ -40,53 +41,203 @@ public class Updater {
      * @param launch true = 앱을 새로 켬 → 항상 바로 확인. false = 돌아옴·켜둔 채 → 마지막으로 확인된 뒤 6시간 지났을 때만
      */
     void autoCheck(boolean launch) {
+        if (viaObtainium(act)) return;
         long last = act.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE).getLong("upd_checked", 0);
         if (!launch && System.currentTimeMillis() - last < AUTO_EVERY) return;
         check(false);
+    }
+
+    /** GitHub 에서 받은 새 버전 정보. code 0 = 새 버전 없음 */
+    static final class Latest {
+        int code; String url;
+        final java.util.TreeMap<Integer, String> notes = new java.util.TreeMap<>(java.util.Collections.reverseOrder()); // 새 버전부터
+    }
+
+    /** 릴리스 목록을 받아 지금보다 새 버전 정리 (네트워크: 따로 스레드에서) */
+    static Latest fetch(android.content.Context c) throws Exception {
+        JSONArray list = new JSONArray(new String(get(API), "UTF-8"));
+        prefs(c).edit().putLong("upd_checked", System.currentTimeMillis()).apply(); // 받아 왔을 때만 기록 (망이 없어 실패하면 다음에 다시)
+        int current = BuildConfig.VERSION_CODE;
+        Latest l = new Latest();
+        for (int r = 0; r < list.length(); r++) {
+            JSONObject rel = list.getJSONObject(r);
+            if (rel.optBoolean("draft") || rel.optBoolean("prerelease")) continue;
+            int v;
+            try { v = Integer.parseInt(rel.optString("tag_name", "").replaceAll("[^0-9]", "")); } catch (Exception e) { continue; }
+            if (v <= current) continue;
+            l.notes.put(v, rel.optString("body", ""));
+            if (v > l.code) {
+                String apk = null;
+                JSONArray assets = rel.optJSONArray("assets");
+                if (assets != null) for (int i = 0; i < assets.length(); i++) {
+                    JSONObject a = assets.getJSONObject(i);
+                    if (a.optString("name").endsWith(".apk")) { apk = a.optString("browser_download_url"); break; }
+                }
+                if (apk != null) { l.code = v; l.url = apk; }
+            }
+        }
+        return l;
+    }
+
+    static android.content.SharedPreferences prefs(android.content.Context c) {
+        return c.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE);
     }
 
     /** @param manual true면 "최신 버전입니다"/오류도 알려줌 (메뉴 [업데이트 확인]: 언제든) */
     void check(boolean manual) {
         if (running) { if (manual) toast("업데이트 확인 중…"); return; }
         running = true;
-        android.content.SharedPreferences p = act.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE);
         new Thread(() -> {
             try {
-                JSONArray list = new JSONArray(new String(get(API), "UTF-8"));
-                p.edit().putLong("upd_checked", System.currentTimeMillis()).apply(); // 받아 왔을 때만 기록 (망이 없어 실패하면 다음에 돌아올 때 다시)
-                int current = BuildConfig.VERSION_CODE, latest = 0;
-                String apkUrl = null;
-                java.util.TreeMap<Integer, String> notes = new java.util.TreeMap<>(java.util.Collections.reverseOrder()); // 새 버전부터
-                for (int r = 0; r < list.length(); r++) {
-                    JSONObject rel = list.getJSONObject(r);
-                    if (rel.optBoolean("draft") || rel.optBoolean("prerelease")) continue;
-                    int v;
-                    try { v = Integer.parseInt(rel.optString("tag_name", "").replaceAll("[^0-9]", "")); } catch (Exception e) { continue; }
-                    if (v <= current) continue;
-                    notes.put(v, rel.optString("body", ""));
-                    if (v > latest) {
-                        String apk = null;
-                        JSONArray assets = rel.optJSONArray("assets");
-                        if (assets != null) for (int i = 0; i < assets.length(); i++) {
-                            JSONObject a = assets.getJSONObject(i);
-                            if (a.optString("name").endsWith(".apk")) { apk = a.optString("browser_download_url"); break; }
-                        }
-                        if (apk != null) { latest = v; apkUrl = apk; }
-                    }
-                }
-                final String url = apkUrl;
-                final int newest = latest;
-                final CharSequence what = changes(notes);
-                if (newest > current && url != null) {
-                    main.post(() -> askUpdate(newest, current, url, what));
-                } else if (manual) {
-                    toast("최신 버전입니다 (" + shown(current) + ")");
+                Latest l = fetch(act);
+                int current = BuildConfig.VERSION_CODE;
+                if (l.code > current && l.url != null) {
+                    final CharSequence what = changes(l.notes);
+                    main.post(() -> askUpdate(l.code, current, l.url, what));
+                } else {
+                    cancelNotice(act);
+                    if (manual) toast("최신 버전입니다 (" + shown(current) + ")");
                 }
             } catch (Exception e) {
                 if (manual) toast("업데이트 확인 실패: " + e.getMessage());
             } finally {
                 main.post(() -> running = false);
             }
+        }).start();
+    }
+
+    // ── 새 버전 알림 (앱을 안 열어도: 알림 서비스가 6시간마다) ──
+    static final String CH_UPDATE = "update_v1";
+    static final int NID_UPDATE = 10;
+
+    /** 알림 서비스에서 (네트워크: 따로 스레드에서). Obtainium 이 맡고 있으면 안 함 */
+    static void backgroundCheck(android.content.Context ctx) {
+        android.content.Context c = ctx.getApplicationContext();
+        if (viaObtainium(c)) return;
+        try {
+            Latest l = fetch(c);
+            if (l.code <= BuildConfig.VERSION_CODE || l.url == null) { cancelNotice(c); return; }
+            if (prefs(c).getInt("upd_noti_code", 0) == l.code) return; // 이 버전은 이미 알림(또는 업데이트 창)으로 알렸음
+            notice(c, l.code, l.url, changes(l.notes));
+        } catch (Exception ignored) { }
+    }
+
+    /** "새 버전 vN" 알림 → 누르면 브라우저로 APK 받기 */
+    static void notice(android.content.Context c, int code, String url, CharSequence what) {
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_UPDATE) == null) {
+            nm.createNotificationChannel(new android.app.NotificationChannel(CH_UPDATE, "앱 업데이트", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+        }
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, NID_UPDATE,
+                new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        String body = what.toString().trim();
+        android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, CH_UPDATE) : new android.app.Notification.Builder(c);
+        b.setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("새 버전 " + shown(code) + " · 눌러서 받기")
+                .setContentText("받기가 끝나면 파일을 눌러 설치하세요")
+                .setStyle(new android.app.Notification.BigTextStyle().bigText(body + "\n\n눌러서 받고, 받기가 끝나면 파일을 눌러 설치하세요"))
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true);
+        try { nm.notify(NID_UPDATE, b.build()); prefs(c).edit().putInt("upd_noti_code", code).apply(); } catch (SecurityException ignored) { }
+    }
+
+    static void cancelNotice(android.content.Context c) {
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm != null) nm.cancel(NID_UPDATE);
+    }
+
+    // ── Obtainium (원하는 사람만): GitHub 릴리스를 지켜보다 알려 주고 설치까지 해 주는 무료 공개 앱 ──
+    static final String OBT_RELEASES = "https://api.github.com/repos/ImranR98/Obtainium/releases/latest";
+    static final String OBT_PAGE = "https://github.com/ImranR98/Obtainium/releases/latest";
+
+    /** Obtainium(또는 같은 링크를 받는 갈래 앱)이 깔려 있나 */
+    static boolean obtainiumInstalled(android.content.Context c) {
+        try {
+            return c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("obtainium://add/x")), 0) != null;
+        } catch (Exception e) { return false; }
+    }
+
+    /** Obtainium 에 맡겼으면 앱 안의 업데이트 창·알림은 쉼 (Obtainium 을 지우면 저절로 다시 켜짐) */
+    static boolean viaObtainium(android.content.Context c) {
+        return prefs(c).getBoolean("upd_obt", false) && obtainiumInstalled(c);
+    }
+
+    /** Obtainium 에 이 앱 등록 링크: 버전은 빌드 번호(= 릴리스 태그 숫자)로 맞춤 */
+    static Uri obtainiumLink() {
+        try {
+            JSONObject settings = new JSONObject()
+                    .put("installedVersionMatch", "code")      // Obtainium 최신판
+                    .put("useVersionCodeAsOSVersion", true);   // 예전 판
+            JSONObject app = new JSONObject()
+                    .put("id", BuildConfig.APPLICATION_ID)
+                    .put("url", "https://github.com/" + REPO)
+                    .put("author", REPO.substring(0, REPO.indexOf('/')))
+                    .put("name", "epicro 상태")
+                    .put("additionalSettings", settings.toString());
+            return Uri.parse("obtainium://app/" + java.net.URLEncoder.encode(app.toString(), "UTF-8").replace("+", "%20"));
+        } catch (Exception e) {
+            return Uri.parse("obtainium://add/https://github.com/" + REPO);
+        }
+    }
+
+    /** ⋮ 메뉴 [자동 업데이트 (Obtainium)] */
+    void showObtainium() {
+        if (act.isFinishing() || act.isDestroyed()) return;
+        boolean has = obtainiumInstalled(act), on = prefs(act).getBoolean("upd_obt", false);
+        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("자동 업데이트 (Obtainium)");
+        if (!has) {
+            b.setMessage("Obtainium(무료 공개 앱)을 깔면 새 버전이 나올 때 알려 주고, 눌러서 바로 설치할 수 있어요. 안드로이드 12 이상은 저절로 설치도 돼요.\n\n"
+                    + "원하는 사람만 쓰면 돼요. 안 깔아도 지금처럼 업데이트돼요.\n\n"
+                    + "① [Obtainium 받기] → 받은 파일을 눌러 설치\n② 이 메뉴를 다시 열고 [이 앱 추가]")
+                    .setPositiveButton("Obtainium 받기", (d, w) -> downloadObtainium())
+                    .setNegativeButton("닫기", null);
+        } else {
+            b.setMessage("Obtainium이 깔려 있어요.\n[이 앱 추가] → Obtainium에서 [가져오기]를 누르면 끝이에요.\n\n"
+                    + "앱 안의 업데이트 창·알림: " + (on ? "꺼짐 (Obtainium이 알려 줌)" : "켜짐 (추가하면 저절로 꺼짐)"))
+                    .setPositiveButton("이 앱 추가", (d, w) -> {
+                        try {
+                            act.startActivity(new Intent(Intent.ACTION_VIEW, obtainiumLink()));
+                            prefs(act).edit().putBoolean("upd_obt", true).apply();
+                            cancelNotice(act);
+                        } catch (Exception e) { toast("Obtainium을 열 수 없습니다"); }
+                    })
+                    .setNegativeButton("닫기", null);
+            if (on) b.setNeutralButton("앱 안 알림 다시 켜기", (d, w) -> {
+                prefs(act).edit().putBoolean("upd_obt", false).apply();
+                toast("앱 안의 업데이트 창·알림을 다시 켰어요");
+            });
+        }
+        b.show();
+    }
+
+    /** Obtainium 받기: 이 폰에 맞는 APK 를 찾아 브라우저로 (못 찾으면 릴리스 페이지). 설치는 사용자가 */
+    private void downloadObtainium() {
+        toast("Obtainium 찾는 중…");
+        new Thread(() -> {
+            String url = OBT_PAGE;
+            try {
+                JSONArray assets = new JSONObject(new String(get(OBT_RELEASES), "UTF-8")).optJSONArray("assets");
+                java.util.Map<String, String> byName = new java.util.HashMap<>();
+                if (assets != null) for (int i = 0; i < assets.length(); i++) {
+                    JSONObject a = assets.getJSONObject(i);
+                    byName.put(a.optString("name"), a.optString("browser_download_url"));
+                }
+                String pick = null;
+                for (String abi : Build.SUPPORTED_ABIS) { pick = byName.get("app-" + abi + "-release.apk"); if (pick != null) break; }
+                if (pick == null) pick = byName.get("app-release.apk");
+                if (pick != null && trusted(new URL(pick))) url = pick;
+            } catch (Exception ignored) { }
+            final String u = url;
+            main.post(() -> {
+                try {
+                    act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE));
+                    toast(u.endsWith(".apk") ? "받기가 끝나면 파일을 눌러 설치하고, 이 메뉴에서 [이 앱 추가]를 누르세요"
+                            : "맞는 파일을 못 찾았어요. 페이지에서 app-arm64-v8a-release.apk 를 받으세요");
+                } catch (Exception e) { toast("브라우저를 열 수 없습니다"); }
+            });
         }).start();
     }
 
@@ -130,6 +281,8 @@ public class Updater {
 
     private void askUpdate(int latest, int current, String url, CharSequence what) {
         if (act.isFinishing() || act.isDestroyed() || (dialog != null && dialog.isShowing())) return;
+        cancelNotice(act);
+        prefs(act).edit().putInt("upd_noti_code", latest).apply(); // 창으로 알렸으니 같은 버전 알림은 안 띄움
         android.text.SpannableStringBuilder msg = new android.text.SpannableStringBuilder(shown(current) + " → " + shown(latest));
         if (what.length() > 0) msg.append("\n\n").append(what);
         dialog = new AlertDialog.Builder(act)
@@ -158,7 +311,7 @@ public class Updater {
         return h.equals("github.com") || h.equals("api.github.com") || h.endsWith(".githubusercontent.com");
     }
 
-    private HttpURLConnection open(String url) throws Exception {
+    private static HttpURLConnection open(String url) throws Exception {
         URL u = new URL(url);
         if (!trusted(u)) throw new Exception("허용되지 않은 주소");
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
@@ -173,7 +326,7 @@ public class Updater {
         return c;
     }
 
-    private byte[] get(String url) throws Exception {
+    private static byte[] get(String url) throws Exception {
         HttpURLConnection c = open(url);
         try (InputStream in = c.getInputStream()) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();

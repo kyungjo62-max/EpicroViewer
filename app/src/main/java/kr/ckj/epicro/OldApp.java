@@ -42,7 +42,7 @@ final class OldApp {
         b.setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentTitle("예전 epicro 상태 앱이 남아 있어요")
                 .setContentText("새 앱으로 옮겨졌어요. 눌러서 예전 앱(기본 아이콘)을 지워 주세요")
-                .setStyle(new Notification.BigTextStyle().bigText("새 앱(모니터 아이콘)으로 옮겨졌어요. 예전 앱이 같이 있으면 알림이 두 번 오고 배터리도 더 써요.\n눌러서 [삭제]를 누르면 끝이에요."))
+                .setStyle(new Notification.BigTextStyle().bigText("새 앱(E 아이콘)으로 옮겨졌어요. 예전 앱이 같이 있으면 알림이 두 번 오고 배터리도 더 써요.\n눌러서 [삭제]를 누르면 끝이에요."))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)

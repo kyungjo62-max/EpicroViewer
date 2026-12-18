@@ -625,6 +625,14 @@ public class MainActivity extends Activity {
         }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("update_preview", false)) { i.removeExtra("update_preview"); updater.previewForTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("old_preview", false)) { i.removeExtra("old_preview"); offerRemoveOld(true); }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("obt_preview", false)) { i.removeExtra("obt_preview"); updater.showObtainium(); }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("updnoti_preview", false)) {
+            i.removeExtra("updnoti_preview");
+            java.util.TreeMap<Integer, String> m = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
+            m.put(BuildConfig.VERSION_CODE + 1, "## 시험\n- 새 버전 알림 모양 확인용\n- 두 번째 항목");
+            Updater.notice(this, BuildConfig.VERSION_CODE + 1, "https://github.com/" + Updater.REPO, Updater.changes(m));
+            android.util.Log.i("epicro", "SELFTEST OBT link " + Updater.obtainiumLink() + " installed=" + Updater.obtainiumInstalled(this));
+        }
         // 위젯 [원격 시작]
         String key = i.getStringExtra(WidgetProvider.EXTRA_REMOTE);
         if (key != null && web != null && hasJoinUrl() && fromUs(i)) startRemoteFromWidget(key);
@@ -704,7 +712,8 @@ public class MainActivity extends Activity {
         menu.add(2, 14, 21, "백업 원격 (크롬 원격 데스크톱)");
         menu.add(3, 7, 30, "배터리 최적화 제외 설정");
         menu.add(3, 6, 31, "업데이트 확인 (" + Updater.shown(BuildConfig.VERSION_CODE) + ")");
-        menu.add(3, 16, 32, "앱 안내 · 약관");
+        menu.add(3, 17, 32, "자동 업데이트 (Obtainium)");
+        menu.add(3, 16, 33, "앱 안내 · 약관");
         menu.add(4, 4, 40, "다시 로그인 (키 링크)");
         menu.add(4, 5, 41, "로그아웃 (쿠키 삭제)");
         if (Build.VERSION.SDK_INT >= 28) menu.setGroupDividerEnabled(true);
@@ -744,6 +753,7 @@ public class MainActivity extends Activity {
             case 13: chooseAlertKinds(); return true;
             case 14: openBackupRemote(); return true;
             case 16: showIntro(false); return true;
+            case 17: updater.showObtainium(); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
