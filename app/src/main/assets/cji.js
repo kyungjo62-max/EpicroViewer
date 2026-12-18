@@ -139,7 +139,8 @@
     '.ep-chat-ov[hidden]{display:none}' +
     '.ep-chat-ov button{pointer-events:auto;min-height:0;margin:0;padding:.15em .45em;border:1px solid rgba(200,168,90,.85);border-radius:.25em;background:rgba(0,0,0,.6);color:#ffd75e;font:600 1em/1.15 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
     '.ep-chat-ov button:active{background:rgba(90,70,20,.85)}' +
-    '.ep-arow{display:flex;align-items:center;gap:10px;min-height:48px}.ep-arow .macro-state{flex:1}' +
+    '.ep-arow{display:flex;align-items:center;gap:10px;min-height:48px}.ep-arow .macro-state{flex:1;font-variant-numeric:tabular-nums}' +
+    '.ep-arow select{min-height:36px;padding:0 8px;border:1px solid #3a3d6e;border-radius:8px;background:#1f2024;color:#f0eee9;font-size:14px}.ep-arow select[hidden]{display:none}' +
     '.ep-auto-pill{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #6e3a3a;border-radius:999px;background:rgba(92,43,43,.92);color:#fff;font:600 14px/1.2 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
     '.ep-auto-pill[hidden]{display:none}.ep-auto-pill b{font-variant-numeric:tabular-nums}' +
     '.ep-qhead{margin:6px 0 0;font-size:13px;font-weight:700;color:#9aa0a6}.ep-cellq{margin-top:6px;padding-top:6px;border-top:1px solid #3c4043}.viewer-quality .viewer-dialog-box{max-height:calc(100% - 32px);overflow-y:auto}' +
@@ -287,14 +288,17 @@
     if (ov.__fs !== fs) { ov.__fs = fs; ov.style.fontSize = fs + 'px'; }
   }
 
-  // ===== 오토 마우스 ([매크로] 메뉴): 왼쪽 클릭 100번 하고 저절로 꺼짐. PC 마우스가 지금 있는 자리를 누름 =====
-  var AUTO_N = 100, AUTO_MS = 50; // 0.05초마다 → 5초
-  var auto = null; // { v, done, timer }
+  // ===== 오토 마우스 ([매크로] 메뉴): 왼쪽 클릭을 고른 횟수만큼 하고 저절로 꺼짐. PC 마우스가 지금 있는 자리를 누름 =====
+  var AUTO_COUNTS = [100, 300, 500, 1000], AUTO_MS = 50; // 0.05초마다 → 100번 5초 · 1000번 50초
+  var auto = null; // { v, n, done, timer }
+  /** 고른 횟수 (기억, 처음엔 100) */
+  function autoN() { try { var n = +localStorage.getItem('epAutoN'); return AUTO_COUNTS.indexOf(n) >= 0 ? n : 100; } catch (e) { return 100; } }
   function autoRender() {
-    var on = !!auto, st = on ? auto.done + ' / ' + AUTO_N : '왼쪽 클릭 ' + AUTO_N + '번';
+    var on = !!auto, n = on ? auto.n : autoN(), st = on ? auto.done + ' / ' + n : '왼쪽 클릭';
     document.querySelectorAll('.ep-arow').forEach(function (row) {
-      var s = row.querySelector('.macro-state'), b = row.querySelector('button');
-      s.textContent = st; s.classList.toggle('on', on);
+      var s = row.querySelector('.macro-state'), sel = row.querySelector('select'), b = row.querySelector('button');
+      s.textContent = st; s.classList.toggle('on', on); s.classList.toggle('muted', !on);
+      sel.hidden = on; if (+sel.value !== n) sel.value = String(n);
       b.textContent = on ? '중지' : '시작'; b.classList.toggle('stop', on);
     });
     document.querySelectorAll('.ep-auto-pill').forEach(function (p) {
@@ -310,18 +314,18 @@
   }
   function autoStart() {
     if (auto || !canSend()) return;
-    var v = viewer();
-    auto = { v: v, done: 0, timer: setInterval(function () {
+    var v = viewer(), n = autoN();
+    auto = { v: v, n: n, done: 0, timer: setInterval(function () {
       var cur = viewer();
       if (!auto) return;
       if (cur !== auto.v || !cur.control) { autoStop('원격 조작이 끊겨 오토 마우스를 멈췄습니다'); return; }
       try { sendRaw({ t: 'click', b: 0 }); } catch (e) { }
       auto.done++;
-      if (auto.done >= AUTO_N) { autoStop('오토 마우스 끝 (' + AUTO_N + '번)'); return; }
+      if (auto.done >= auto.n) { autoStop('오토 마우스 끝 (' + auto.n + '번)'); return; }
       autoRender();
     }, AUTO_MS) };
     autoRender();
-    toast('오토 마우스: 왼쪽 클릭 ' + AUTO_N + '번 시작');
+    toast('오토 마우스: 왼쪽 클릭 ' + n + '번 시작');
   }
   /** 영상 조작(클릭·드래그)으로 넘어가지 않게 막음 */
   function shield(el) {
@@ -334,7 +338,15 @@
     if (mp && !mp.querySelector('.ep-arow')) {
       var row = document.createElement('div');
       row.className = 'ep-arow'; // 사이트 매크로 줄(.macro-row)과 따로 (사이트가 상태를 덮어쓰지 않게)
-      row.innerHTML = '<span class="macro-name">오토 마우스</span><span class="macro-state muted"></span><button type="button" class="macro-toggle"></button>';
+      row.innerHTML = '<span class="macro-name">오토 마우스</span><span class="macro-state muted"></span><select aria-label="누를 횟수">'
+        + AUTO_COUNTS.map(function (c) { return '<option value="' + c + '">' + c + '번</option>'; }).join('') + '</select><button type="button" class="macro-toggle"></button>';
+      var sel = row.querySelector('select');
+      sel.addEventListener('click', function (e) { e.stopPropagation(); });
+      sel.addEventListener('change', function (e) {
+        e.stopPropagation();
+        try { localStorage.setItem('epAutoN', sel.value); } catch (er) { }
+        autoRender();
+      });
       row.querySelector('button').addEventListener('click', function (e) {
         e.stopPropagation(); // 사이트 매크로 처리로 넘기지 않음 (PC 에 모르는 명령이 가지 않게)
         if (auto) { autoStop('오토 마우스 중지'); return; }
