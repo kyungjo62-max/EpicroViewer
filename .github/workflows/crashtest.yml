@@ -54,6 +54,7 @@ jobs:
             echo "===== PREVIEW LOG ====="; adb logcat -d | grep -E "widget preview|epicro.*Exception|SECURESTORE|SELFTEST" | head -20 || true
             adb shell am start -n kr.ckj.epicro/.MainActivity --ez update_preview true; sleep 3
             adb exec-out screencap -p > update.png || true
+            for f in intro update; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
             echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicro | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
