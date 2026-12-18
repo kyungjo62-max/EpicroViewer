@@ -68,13 +68,16 @@ public class Updater {
                 if (newest > current && url != null) {
                     main.post(() -> askUpdate(newest, current, url, what));
                 } else if (manual) {
-                    toast("최신 버전입니다 (v" + current + ")");
+                    toast("최신 버전입니다 (" + shown(current) + ")");
                 }
             } catch (Exception e) {
                 if (manual) toast("업데이트 확인 실패: " + e.getMessage());
             }
         }).start();
     }
+
+    /** 보이는 버전 (빌드 57 = 정식 v1). 속 비교는 빌드 번호로 */
+    static String shown(int code) { return "v" + Math.max(1, code - BuildConfig.VERSION_BASE); }
 
     /** 바뀐 점 (릴리스 노트 = CHANGELOG 그 버전 칸): 버전마다 굵은 머리 + 항목. 길면 앞의 몇 개만 */
     static CharSequence changes(java.util.Map<Integer, String> notes) {
@@ -84,7 +87,7 @@ public class Updater {
             if (shown == 4) { sb.append("\n\n… 그 전 버전 ").append(String.valueOf(notes.size() - 4)).append("개"); break; }
             if (sb.length() > 0) sb.append("\n\n");
             int st = sb.length();
-            sb.append("v").append(String.valueOf(e.getKey()));
+            sb.append(shown(e.getKey()));
             sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, sb.length(), 0);
             for (String line : e.getValue().split("\n")) {
                 String t = line.trim();
@@ -113,7 +116,7 @@ public class Updater {
 
     private void askUpdate(int latest, int current, String url, CharSequence what) {
         if (act.isFinishing()) return;
-        android.text.SpannableStringBuilder msg = new android.text.SpannableStringBuilder("v" + current + " → v" + latest);
+        android.text.SpannableStringBuilder msg = new android.text.SpannableStringBuilder(shown(current) + " → " + shown(latest));
         if (what.length() > 0) msg.append("\n\n").append(what);
         new AlertDialog.Builder(act)
                 .setTitle("새 버전 · 바뀐 점")

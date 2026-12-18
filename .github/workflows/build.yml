@@ -57,6 +57,7 @@ jobs:
         run: |
           # 릴리스 설명은 맨 위(이번 버전) 부분만 (앱이 업데이트 확인할 때 받는 양을 줄임)
           awk 'NR>1 && /^## /{exit} {print}' CHANGELOG.md > notes.md
+          # 태그는 빌드 번호(앱이 비교), 제목은 보이는 버전 (빌드 57 = 정식 v1)
           gh release create "v${GITHUB_RUN_NUMBER}" epicro.apk \
-            --title "v${GITHUB_RUN_NUMBER}" \
+            --title "epicro 상태 v$((GITHUB_RUN_NUMBER - 56)) (빌드 ${GITHUB_RUN_NUMBER})" \
             --notes-file notes.md --latest

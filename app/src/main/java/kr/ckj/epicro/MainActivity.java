@@ -712,7 +712,7 @@ public class MainActivity extends Activity {
         menu.add(2, 10, 20, "가로 자판 배치");
         menu.add(2, 14, 21, "백업 원격 (크롬 원격 데스크톱)");
         menu.add(3, 7, 30, "배터리 최적화 제외 설정");
-        menu.add(3, 6, 31, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
+        menu.add(3, 6, 31, "업데이트 확인 (" + Updater.shown(BuildConfig.VERSION_CODE) + ")");
         menu.add(3, 16, 32, "앱 안내 · 약관");
         menu.add(4, 4, 40, "다시 로그인 (키 링크)");
         menu.add(4, 5, 41, "로그아웃 (쿠키 삭제)");
