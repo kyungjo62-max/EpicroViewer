@@ -139,8 +139,9 @@
     '.ep-chat-ov[hidden]{display:none}' +
     '.ep-chat-ov button{pointer-events:auto;min-height:0;margin:0;padding:.15em .45em;border:1px solid rgba(200,168,90,.85);border-radius:.25em;background:rgba(0,0,0,.6);color:#ffd75e;font:600 1em/1.15 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
     '.ep-chat-ov button:active{background:rgba(90,70,20,.85)}' +
-    '.ep-arow{display:flex;align-items:center;gap:10px;min-height:48px}.ep-arow .macro-state{flex:1;font-variant-numeric:tabular-nums}' +
-    '.ep-arow select{min-height:36px;padding:0 8px;border:1px solid #3a3d6e;border-radius:8px;background:#1f2024;color:#f0eee9;font-size:14px}.ep-arow select[hidden]{display:none}' +
+    '.ep-arow{display:flex;align-items:center;gap:10px;min-height:48px}.ep-arow .macro-name,.ep-arow .macro-state{white-space:nowrap}.ep-arow .macro-state{flex:1;font-variant-numeric:tabular-nums}' +
+    // 사이트는 select 를 폭 100% 로 둠 → 줄이 깨지지 않게 글자 폭만
+    '.ep-arow select{flex:none;width:auto!important;min-height:36px;padding:0 6px;border:1px solid #3a3d6e;border-radius:8px;background:#1f2024;color:#f0eee9;font-size:14px}.ep-arow select[hidden]{display:none}' +
     '.ep-auto-pill{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #6e3a3a;border-radius:999px;background:rgba(92,43,43,.92);color:#fff;font:600 14px/1.2 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
     '.ep-auto-pill[hidden],.ep-auto-pill button[hidden]{display:none}.ep-auto-pill b{font-variant-numeric:tabular-nums}' +
     '.ep-auto-pill button{all:unset;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.14);cursor:pointer}.ep-auto-pill button:active{background:rgba(255,255,255,.28)}' +
@@ -306,7 +307,7 @@
     var st = !auto ? 'off' : auto.paused ? 'paused' : 'on', n = auto ? auto.n : autoN(), prog = auto ? auto.done + ' / ' + n : '';
     document.querySelectorAll('.ep-arow').forEach(function (row) {
       var s = row.querySelector('.macro-state'), sel = row.querySelector('select'), b = row.querySelector('button');
-      s.textContent = st === 'off' ? '왼쪽 클릭' : st === 'paused' ? '일시정지 ' + prog : prog;
+      s.textContent = st === 'off' ? '' : st === 'paused' ? '일시정지 ' + prog : prog; // 쉬는 중엔 [100번] 칸만 (줄이 길지 않게)
       s.classList.toggle('on', st === 'on'); s.classList.toggle('muted', st !== 'on');
       sel.hidden = st !== 'off'; if (+sel.value !== n) sel.value = String(n);
       b.textContent = st === 'on' ? '중지' : st === 'paused' ? '계속' : '시작'; b.classList.toggle('stop', st === 'on');
