@@ -199,7 +199,7 @@ public class Updater {
                     + "앱 안의 업데이트 창·알림: " + (on ? "꺼짐 (Obtainium이 알려 줌)" : "켜짐 (추가하면 저절로 꺼짐)"))
                     .setPositiveButton("이 앱 추가", (d, w) -> {
                         try {
-                            act.startActivity(new Intent(Intent.ACTION_VIEW, obtainiumLink()));
+                            act.startActivity(new Intent(Intent.ACTION_VIEW, obtainiumLink()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); // Obtainium 은 따로 열림 (돌아오면 이 앱 그대로)
                             prefs(act).edit().putBoolean("upd_obt", true).apply();
                             cancelNotice(act);
                         } catch (Exception e) { toast("Obtainium을 열 수 없습니다"); }
