@@ -290,9 +290,17 @@
 
   // ===== 오토 마우스 ([매크로] 메뉴): 왼쪽 클릭을 고른 횟수만큼 하고 저절로 꺼짐. PC 마우스가 지금 있는 자리를 누름 =====
   var AUTO_COUNTS = [100, 300, 500, 1000], AUTO_MS = 50; // 0.05초마다 → 100번 5초 · 1000번 50초
-  var auto = null; // { v, n, done, timer }
+  var auto = null, autoPick = 0; // auto: { v, n, done, timer } · autoPick: 고른 횟수 (한 번 읽어 둠)
   /** 고른 횟수 (기억, 처음엔 100) */
-  function autoN() { try { var n = +localStorage.getItem('epAutoN'); return AUTO_COUNTS.indexOf(n) >= 0 ? n : 100; } catch (e) { return 100; } }
+  function autoN() {
+    if (!autoPick) { try { autoPick = +localStorage.getItem('epAutoN'); } catch (e) { } if (AUTO_COUNTS.indexOf(autoPick) < 0) autoPick = 100; }
+    return autoPick;
+  }
+  /** 도는 중 0.05초마다: 횟수 글자만 바꿈 (메뉴 줄·버튼은 시작·끝날 때만 다시 그림) */
+  function autoProgress() {
+    var st = auto.done + ' / ' + auto.n;
+    document.querySelectorAll('.ep-arow .macro-state, .ep-auto-pill b').forEach(function (e) { e.textContent = st; });
+  }
   function autoRender() {
     var on = !!auto, n = on ? auto.n : autoN(), st = on ? auto.done + ' / ' + n : '왼쪽 클릭';
     document.querySelectorAll('.ep-arow').forEach(function (row) {
@@ -322,7 +330,7 @@
       try { sendRaw({ t: 'click', b: 0 }); } catch (e) { }
       auto.done++;
       if (auto.done >= auto.n) { autoStop('오토 마우스 끝 (' + auto.n + '번)'); return; }
-      autoRender();
+      autoProgress();
     }, AUTO_MS) };
     autoRender();
     toast('오토 마우스: 왼쪽 클릭 ' + n + '번 시작');
@@ -334,8 +342,9 @@
     });
   }
   function ensureAuto(viewerEl) {
-    var mp = viewerEl.querySelector('.viewer-macro-panel');
+    var mp = viewerEl.querySelector('.viewer-macro-panel'), made = false;
     if (mp && !mp.querySelector('.ep-arow')) {
+      made = true;
       var row = document.createElement('div');
       row.className = 'ep-arow'; // 사이트 매크로 줄(.macro-row)과 따로 (사이트가 상태를 덮어쓰지 않게)
       row.innerHTML = '<span class="macro-name">오토 마우스</span><span class="macro-state muted"></span><select aria-label="누를 횟수">'
@@ -344,6 +353,7 @@
       sel.addEventListener('click', function (e) { e.stopPropagation(); });
       sel.addEventListener('change', function (e) {
         e.stopPropagation();
+        autoPick = +sel.value;
         try { localStorage.setItem('epAutoN', sel.value); } catch (er) { }
         autoRender();
       });
@@ -359,6 +369,7 @@
     }
     var area = viewerEl.querySelector('.viewer-area');
     if (area && !area.querySelector('.ep-auto-pill')) {
+      made = true;
       var p = document.createElement('div');
       p.className = 'ep-auto-pill'; p.hidden = true;
       p.innerHTML = '<span>오토 마우스</span><b></b><span>■ 중지</span>';
@@ -367,7 +378,7 @@
       area.appendChild(p);
     }
     if (auto) { var v = viewer(); if (v !== auto.v || !(v && v.control)) autoStop('원격 조작이 끊겨 오토 마우스를 멈췄습니다'); }
-    autoRender();
+    if (made) autoRender(); // 새로 붙였을 때만 (0.5초마다 화면을 다시 쓰지 않게)
   }
 
   var panel, preview, grid;
