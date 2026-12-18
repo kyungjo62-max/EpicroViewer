@@ -779,7 +779,7 @@ public class MainActivity extends Activity {
         // 문서는 글자를 누르면 브라우저로 (앱 화면은 그대로). 이 앱 것과 사이트 것을 나눠 표시
         sb.append("\n\n\uD83D\uDCC4  ");
         link(sb, "이 앱 개인정보 안내", "https://github.com/" + Updater.REPO + "/blob/main/PRIVACY.md");
-        sb.append("\n\uD83C\uDF10  epicro 사이트 ");
+        sb.append("\n\uD83C\uDF10  사이트 "); // 한 줄에 들어가게 (위 줄에 epicro 사이트라고 씀)
         link(sb, "이용약관", "https://epicro.kr/terms.html");
         sb.append(" · ");
         link(sb, "개인정보처리방침", "https://epicro.kr/privacy.html");
