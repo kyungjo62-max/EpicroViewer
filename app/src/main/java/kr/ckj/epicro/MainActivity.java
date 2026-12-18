@@ -29,7 +29,7 @@ import android.widget.Toast;
 /**
  * epicro 상태 조회 앱.
  * - 원격 꺼짐: 백그라운드에서 멈춤 → 돌아오면 즉시 새로고침
- * - 원격 켜짐('끝내기' 버튼 보임): 백그라운드에서도 연결 유지, 5분 지나면 알림
+ * - 원격 켜짐('끝내기' 버튼 보임): 백그라운드에서도 연결 유지, 30분 지나면 원격을 끝내고 알림 (누르면 다시 원격)
  * - 원격 중에는 자동 새로고침 안 함 (원격 끊김 방지)
  */
 public class MainActivity extends Activity {
@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
     private static final String KEY_JOIN = "join_url";
     private static final long REMOTE_POLL_MS = 3_000L;        // 원격 상태 확인 주기
     private static final long REMOTE_POLL_BG_MS = 5_000L;     // 백그라운드에서 원격 중일 때 (배터리)
-    private static final long BG_ALERT_MS = 5 * 60_000L;      // 원격 켜진 채 백그라운드 5분 → 알림
+    private static final long BG_END_MS = 30 * 60_000L;       // 원격 켜진 채 백그라운드 30분 → 원격 끝냄 + 알림
     private static final int ALERT_NOTI_ID = 2;
 
     /**
@@ -186,8 +186,24 @@ public class MainActivity extends Activity {
     };
 
     private final Runnable bgAlert = () -> {
-        if (inBackground && remoteOn) showRemoteAlert();
+        if (inBackground && remoteOn) endRemoteIdle();
     };
+
+    /** 원격 켠 채 백그라운드 30분: 키를 모두 풀고 원격을 정상 종료 → 웹 화면 멈춤 → [다시 원격] 알림 */
+    private void endRemoteIdle() {
+        if (web == null) return;
+        web.evaluateJavascript("(function(){var k='';try{if(typeof remoteViewer!=='undefined'&&remoteViewer)k=remoteViewer.key||'';}catch(e){}"
+                + "try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
+                + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}return k;})()", v -> {
+            String key = null;
+            try { Object o = new org.json.JSONTokener(v).nextValue(); if (o instanceof String && ((String) o).contains(":")) key = (String) o; } catch (Exception ignored) { }
+            if (!alive()) return;
+            setRemote(false);
+            showRemoteEnded(key);
+            // 사이트가 끝냄을 마저 보낼 틈(1초)을 두고 웹 화면 멈춤 + 연결 유지 서비스 끔 (배터리)
+            handler.postDelayed(() -> { if (alive() && inBackground && !remoteOn) enterBackgroundIdle(); }, 1000);
+        });
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -592,6 +608,7 @@ public class MainActivity extends Activity {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("hide_wait_asked", true).apply(); // 미리보기를 가리지 않게
             showWidgetPreview();
             PushClient.selfTest(this); // 시험: 줄인 빌드에서 OkHttp(HTTP·WebSocket) 동작 확인
+            handler.postDelayed(() -> showRemoteEnded("dev1:0"), 1500); // 시험: 원격 끝냄 알림 (다시 원격). 화면이 뜰 때 지우는 것 뒤에
             // 시험: 보안 저장소 암호화·풀기·평문 옮기기 확인 (로그로)
             try {
                 SharedPreferences t = getSharedPreferences("selftest", MODE_PRIVATE);
@@ -966,7 +983,7 @@ public class MainActivity extends Activity {
         lastMacroState = null;
         handler.postDelayed(this::updateMacroNotification, 500);
         handler.removeCallbacks(bgAlert);
-        handler.postDelayed(bgAlert, BG_ALERT_MS);
+        handler.postDelayed(bgAlert, BG_END_MS);
     }
 
     /** 원격 꺼짐: 웹 화면 멈춤 (배터리 절약) */
@@ -993,13 +1010,26 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showRemoteAlert() {
+    /** 원격을 끝냈다는 알림. 누르면 그 창으로 다시 원격 (위젯 [원격 시작]과 같은 길) */
+    private void showRemoteEnded(String key) {
+        KeepAliveService.createChannels(this);
+        android.app.PendingIntent pi = KeepAliveService.openApp(this);
+        if (key != null) {
+            Intent again = new Intent(this, MainActivity.class)
+                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    .setData(Uri.parse("epicro-remote://again/" + Uri.encode(key)))
+                    .putExtra(WidgetProvider.EXTRA_REMOTE, key).putExtra(EXTRA_TOKEN, token(this));
+            pi = android.app.PendingIntent.getActivity(this, 20, again,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        }
+        String pane = "";
+        if (key != null) try { pane = "창 " + (Integer.parseInt(key.substring(key.lastIndexOf(':') + 1)) + 1) + " "; } catch (Exception ignored) { }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, KeepAliveService.CH_ALERT) : new Notification.Builder(this);
         Notification n = b.setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("원격이 켜져 있습니다")
-                .setContentText("백그라운드에서 5분 넘게 원격 연결 중입니다. 눌러서 확인하세요.")
-                .setContentIntent(KeepAliveService.openApp(this))
+                .setContentTitle(pane + "원격을 끝냈습니다")
+                .setContentText(key != null ? "백그라운드 30분이 지나 끝냈습니다. 누르면 다시 원격합니다." : "백그라운드 30분이 지나 끝냈습니다.")
+                .setContentIntent(pi)
                 .setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_SECRET)
                 .setPriority(Notification.PRIORITY_HIGH)

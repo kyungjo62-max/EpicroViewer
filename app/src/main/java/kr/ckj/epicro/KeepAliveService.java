@@ -62,7 +62,7 @@ public class KeepAliveService extends Service {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         NotificationChannel keep = new NotificationChannel(CH_KEEP, "백그라운드 연결 유지", NotificationManager.IMPORTANCE_LOW);
-        NotificationChannel alert = new NotificationChannel(CH_ALERT, "원격 켜짐 알림", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel alert = new NotificationChannel(CH_ALERT, "원격 종료 알림", NotificationManager.IMPORTANCE_HIGH);
         // 잠금화면에는 표시 안 함 (상단 팝업/알림창에만)
         keep.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
         alert.setLockscreenVisibility(Notification.VISIBILITY_SECRET);

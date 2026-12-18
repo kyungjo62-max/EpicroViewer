@@ -288,7 +288,7 @@
   }
 
   // ===== 오토 마우스 ([매크로] 메뉴): 왼쪽 클릭 100번 하고 저절로 꺼짐. PC 마우스가 지금 있는 자리를 누름 =====
-  var AUTO_N = 100, AUTO_MS = 100; // 0.1초마다 → 10초
+  var AUTO_N = 100, AUTO_MS = 50; // 0.05초마다 → 5초
   var auto = null; // { v, done, timer }
   function autoRender() {
     var on = !!auto, st = on ? auto.done + ' / ' + AUTO_N : '왼쪽 클릭 ' + AUTO_N + '번';
