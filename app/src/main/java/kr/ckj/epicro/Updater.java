@@ -37,17 +37,29 @@ public class Updater {
 
     Updater(Activity act) { this.act = act; }
 
-    private static final long AUTO_EVERY = 6 * 3600_000L; // 앱을 열 때 저절로 확인은 6시간에 한 번 (메뉴에서 누르면 언제든)
+    private static final long AUTO_EVERY = 6 * 3600_000L; // 켜둔 채·돌아올 때 저절로 확인은 마지막 확인 뒤 6시간마다
+    private boolean running;          // 확인 중 (켤 때·돌아올 때가 겹쳐도 한 번만)
+    private AlertDialog dialog;       // 떠 있는 업데이트 창 (두 번 뜨지 않게)
 
-    /** @param manual true면 "최신 버전입니다"/오류도 알려줌 */
+    /**
+     * 저절로 확인.
+     * @param launch true = 앱을 새로 켬 → 항상 바로 확인. false = 돌아옴·켜둔 채 → 마지막으로 확인된 뒤 6시간 지났을 때만
+     */
+    void autoCheck(boolean launch) {
+        long last = act.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE).getLong("upd_checked", 0);
+        if (!launch && System.currentTimeMillis() - last < AUTO_EVERY) return;
+        check(false);
+    }
+
+    /** @param manual true면 "최신 버전입니다"/오류도 알려줌 (메뉴 [업데이트 확인]: 언제든) */
     void check(boolean manual) {
+        if (running) { if (manual) toast("업데이트 확인 중…"); return; }
+        running = true;
         android.content.SharedPreferences p = act.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE);
-        long now = System.currentTimeMillis();
-        if (!manual && now - p.getLong("upd_checked", 0) < AUTO_EVERY) return;
-        p.edit().putLong("upd_checked", now).apply();
         new Thread(() -> {
             try {
                 JSONArray list = new JSONArray(new String(get(API), "UTF-8"));
+                p.edit().putLong("upd_checked", System.currentTimeMillis()).apply(); // 받아 왔을 때만 기록 (망이 없어 실패하면 다음에 돌아올 때 다시)
                 int current = BuildConfig.VERSION_CODE, latest = 0;
                 String apkUrl = null;
                 java.util.TreeMap<Integer, String> notes = new java.util.TreeMap<>(java.util.Collections.reverseOrder()); // 새 버전부터
@@ -78,6 +90,8 @@ public class Updater {
                 }
             } catch (Exception e) {
                 if (manual) toast("업데이트 확인 실패: " + e.getMessage());
+            } finally {
+                main.post(() -> running = false);
             }
         }).start();
     }
@@ -121,10 +135,10 @@ public class Updater {
     }
 
     private void askUpdate(int latest, int current, String url, CharSequence what) {
-        if (act.isFinishing()) return;
+        if (act.isFinishing() || act.isDestroyed() || (dialog != null && dialog.isShowing())) return;
         android.text.SpannableStringBuilder msg = new android.text.SpannableStringBuilder(shown(current) + " → " + shown(latest));
         if (what.length() > 0) msg.append("\n\n").append(what);
-        new AlertDialog.Builder(act)
+        dialog = new AlertDialog.Builder(act)
                 .setTitle("새 버전 · 바뀐 점")
                 .setMessage(msg)
                 .setPositiveButton("업데이트", (d, w) -> startDownload(url))

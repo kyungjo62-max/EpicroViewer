@@ -180,6 +180,14 @@ public class MainActivity extends Activity {
     /** cji.js 가 원격·매크로 상태가 바뀌었다고 알려 옴 → 바로 확인 (몰려 와도 한 번만) */
     private final Runnable remoteSignal = () -> checkRemote(null);
 
+    /** 켜둔 채 쓰는 동안: 1시간마다 보고, 마지막 확인 뒤 6시간 지났으면 업데이트 확인 (원격 조작 중엔 창이 가리니 미룸) */
+    private final Runnable updTick = new Runnable() {
+        @Override public void run() {
+            if (!remoteOn) updater.autoCheck(false);
+            handler.postDelayed(this, 3600_000L);
+        }
+    };
+
     private final Runnable pageAlertTask = new Runnable() {
         @Override public void run() {
             reapplyPageScripts();
@@ -241,7 +249,7 @@ public class MainActivity extends Activity {
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         handler.postDelayed(pageAlertTask, PAGE_ALERT_MS);
         if (savedInstanceState == null) {
-            updater.check(false);
+            updater.autoCheck(true); // 새로 켬: 업데이트 바로 확인
             if (introSeen()) askBatteryExemption(false);
             OldApp.sync(this); // 예전 앱이 남아 있으면 알림 (옮기자마자 바로), 지웠으면 알림 지움
             // 새 앱 설정(키 링크)을 마친 뒤에는 창으로도 한 번 더 안내
@@ -979,6 +987,9 @@ public class MainActivity extends Activity {
         wakeWeb();
         handler.removeCallbacks(remotePoll);
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
+        if (!remoteOn) updater.autoCheck(false); // 돌아옴: 마지막 확인 뒤 6시간 지났으면 업데이트 확인
+        handler.removeCallbacks(updTick);
+        handler.postDelayed(updTick, 3600_000L);
         checkAlertsOnResume();
         // 원격 꺼진 상태로 일정 시간 이상 쉬다 돌아오면 무조건 새로고침
         if (!remoteOn && away > STALE_MS && hasJoinUrl() && pendingRemote == null) web.reload();
@@ -993,6 +1004,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         inBackground = true; visible = false;
+        handler.removeCallbacks(updTick);
         getSharedPreferences("widget", MODE_PRIVATE).edit().remove("need_login").apply(); // 앱을 열었으니 위젯 다시 시도
         WidgetProvider.refresh(this, true); // 앱에서 나갈 때 위젯도 최신으로
         bgSince = SystemClock.elapsedRealtime();
