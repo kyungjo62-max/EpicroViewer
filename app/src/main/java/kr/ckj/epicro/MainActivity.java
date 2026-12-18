@@ -242,7 +242,8 @@ public class MainActivity extends Activity {
         if (savedInstanceState == null) {
             updater.check(false);
             if (introSeen()) askBatteryExemption(false);
-            // 새 앱 설정(키 링크)을 마친 뒤에만 예전 앱을 지우라고 안내 (먼저 지우면 할 게 없어짐)
+            OldApp.sync(this); // 예전 앱이 남아 있으면 알림 (옮기자마자 바로), 지웠으면 알림 지움
+            // 새 앱 설정(키 링크)을 마친 뒤에는 창으로도 한 번 더 안내
             if (introSeen() && hasJoinUrl()) handler.postDelayed(() -> { if (alive()) offerRemoveOld(false); }, 2500);
         }
         handleIntent(getIntent());
@@ -643,17 +644,10 @@ public class MainActivity extends Activity {
     /** 화면이 아직 살아 있는지 (작업 스레드·웹 답이 늦게 돌아왔을 때 확인) */
     private boolean alive() { return web != null && !isFinishing() && !isDestroyed(); }
 
-    // ---- 예전 앱 (v56 까지 kr.ckj.epicro): 이름이 바뀌어 새 앱으로 깔림 → 둘 다 있으면 알림이 두 번 옴 ----
-    private static final String OLD_PKG = "kr.ckj.epicro";
-
-    private boolean oldAppInstalled() {
-        if (OLD_PKG.equals(getPackageName())) return false;
-        try { getPackageManager().getPackageInfo(OLD_PKG, 0); return true; } catch (Exception e) { return false; }
-    }
-
+    // ---- 예전 앱 (v56 까지 kr.ckj.epicro): 이름이 바뀌어 새 앱으로 깔림 → 둘 다 있으면 알림이 두 번 옴 (OldApp) ----
     /** 예전 앱이 남아 있으면 지우러 가기 (하루에 한 번까지, 지우면 안 뜸) */
     private void offerRemoveOld(boolean force) {
-        if (!oldAppInstalled()) return;
+        if (!OldApp.installed(this)) return;
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         long now = System.currentTimeMillis();
         if (!force && now - p.getLong("old_asked", 0) < 24 * 3600_000L) return;
@@ -663,7 +657,7 @@ public class MainActivity extends Activity {
                 .setMessage("앱 이름(패키지)이 바뀌어 새 앱으로 깔렸어요. 예전 앱이 같이 있으면 알림이 두 번 오고 배터리도 더 써요.\n\n"
                         + "다음 화면에서 [삭제]를 눌러 주세요. 예전 앱은 안드로이드 기본 아이콘인 쪽이에요.")
                 .setPositiveButton("예전 앱 지우러 가기", (d, w) -> {
-                    try { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + OLD_PKG))); }
+                    try { startActivity(OldApp.uninstallScreen()); }
                     catch (Exception e) { Toast.makeText(this, "설정 > 애플리케이션에서 예전 epicro 상태를 지워 주세요", Toast.LENGTH_LONG).show(); }
                 })
                 .setNegativeButton("나중에", null)

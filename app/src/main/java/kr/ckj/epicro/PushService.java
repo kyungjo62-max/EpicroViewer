@@ -122,6 +122,7 @@ public class PushService extends Service {
         try { registerReceiver(screenRx, f); } catch (Exception ignored) { }
         WidgetProvider.refresh(this);
         main.post(aliveTick);
+        OldApp.sync(this); // 폰을 켰을 때 등: 예전 앱이 남아 있으면 알림
     }
 
     @Override

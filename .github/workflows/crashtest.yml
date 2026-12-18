@@ -56,6 +56,7 @@ jobs:
             adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez update_preview true; sleep 3
             adb exec-out screencap -p > update.png || true
             for f in intro update; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
+            echo "===== OLD APP NOTI ====="; adb shell dumpsys notification --noredact | grep -A30 "id=9 " | grep -E "android.title|android.text" | head -3 || true
             adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez old_preview true; sleep 3
             adb exec-out screencap -p > old.png || true
             echo "===== old BEGIN ====="; base64 -w 1500 old.png | sed "s/^/B64old:/"; echo "===== old END ====="
