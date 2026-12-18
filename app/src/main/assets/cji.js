@@ -898,12 +898,27 @@
     }
     box.hidden = false;
   }
-  setInterval(watchOffline, 3000);
+  // 원격 화면을 보는 중이거나 홈에 나가 있으면 확인 안 함 (안내는 상태 화면에만 있음)
+  setInterval(function () {
+    if (window.__epBg === true || document.querySelector('.viewer')) return;
+    watchOffline();
+  }, 3000);
+
+  // 원격이 열리고 닫히거나 매크로 상태가 바뀌면 앱에 바로 알림 → 앱이 원격 상태를 다시 확인 (앱은 따로 15초마다 예비 확인)
+  var lastRs = null;
+  function remoteSignal(el) {
+    var v = viewer(), s = (el ? '1' : '0') + (v ? 'v' : '');
+    if (v && v.control) { var m = v.macro || {}; s += '|' + (v.key || '') + (m.boss ? 'b' : '') + (m.belt ? 'l' : '') + (m.war3 === false ? '' : 'w'); }
+    if (s === lastRs) return;
+    lastRs = s;
+    try { console.log('__ep:rs'); } catch (e) { }
+  }
 
   // 원격 화면이 열리면 붙이고, 조작이 허용될 때만 [천지인] 버튼을 보임
   setInterval(function () {
-    if (window.__epBg === true) return; // 홈에 나가 있는 동안은 쉼 (돌아오면 앱이 __epQ 로 깨움)
     var el = document.querySelector('.viewer');
+    remoteSignal(el); // 홈에 나가 원격 중일 때도 (매크로 알림을 맞추려고)
+    if (window.__epBg === true) return; // 홈에 나가 있는 동안은 쉼 (돌아오면 앱이 __epQ 로 깨움)
     if (!el) return;
     patchLayout(); patchRender(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureChatOverlay(el); ensureAuto(el); watchSiteKb(el);
     try { ensureCellQuality(el); window.__epQ(); } catch (e) { }

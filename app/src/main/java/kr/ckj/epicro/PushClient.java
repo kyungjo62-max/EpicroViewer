@@ -44,7 +44,7 @@ final class PushClient {
     private final Context ctx;
     private final SharedPreferences prefs;
     private final OkHttpClient http, wsHttp;
-    private static OkHttpClient sharedHttp, sharedWs; // 앱 전체에서 하나 (연결·TLS 재사용, 위젯 1분 갱신마다 새로 만들지 않게)
+    private static OkHttpClient sharedHttp, sharedWs; // 앱 전체에서 하나 (연결·TLS 재사용, 위젯 갱신마다 새로 만들지 않게)
     // 연결 스레드·푸시 서버 응답 스레드가 같이 봄
     private volatile WebSocket ws;
     private volatile Listener listener;

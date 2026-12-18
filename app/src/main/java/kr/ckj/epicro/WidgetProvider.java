@@ -26,7 +26,7 @@ import java.util.Locale;
  * 홈 화면 위젯 4종 (4×2 두 창 · 2×2 한 창 · 2×1 한 창 · 4×1 두 창).
  * 창마다: 상태(보스 소환 중 / 사냥 중 / 대기 중), 벨트 켜짐·꺼짐,
  *   보스 소환 중 → 목재/시, 사냥 중(경험치가 오르는 중) → 축복석·다음 레벨, 목둔·용의 성지, [원격 시작].
- * 상태는 사이트 /api/devices 에서 받음: 화면이 켜져 있는 동안 1분마다(PushService), ⟳, 사이트 알림, 30분마다.
+ * 상태는 사이트 /api/devices 에서 받음: 화면이 켜져 있는 동안 2분마다(PushService), ⟳, 사이트 알림, 30분마다.
  * 남은 시간은 위젯이 스스로 1초씩 줄여 보여 줌 (Chronometer 카운트다운)
  */
 public class WidgetProvider extends AppWidgetProvider {
@@ -61,7 +61,7 @@ public class WidgetProvider extends AppWidgetProvider {
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         refresh(c, true); // 새로 놓은 위젯은 바로 채움 (여러 종류가 동시에 불려도 한 번만 받음)
-        if (AlertChecker.enabled(c)) PushService.start(c); // 화면 켜진 동안 1분마다 갱신은 알림 받기 서비스가 맡음
+        if (AlertChecker.enabled(c)) PushService.start(c); // 화면 켜진 동안 2분마다 갱신은 알림 받기 서비스가 맡음
     }
 
     @Override
@@ -97,9 +97,9 @@ public class WidgetProvider extends AppWidgetProvider {
     private static volatile boolean lastAllOff;      // 지난번에 켜진 PC 가 하나도 없었음
     private static volatile String lastGood;         // 마지막으로 받은 상태 (아이템 목록은 뺀 것)
     private static volatile long lastGoodAt;         // 그때 시각 (ms)
-    private static final long MIN_GAP = 20_000L, OFF_GAP = 5 * 60_000L;
+    private static final long MIN_GAP = 110_000L, OFF_GAP = 5 * 60_000L; // 화면 켜진 동안 2분마다 (1분 신호 두 번에 한 번)
 
-    /** 위젯이 있으면 상태를 새로 받아 모든 위젯을 그림 (어디서 불러도 됨). 1분 갱신처럼 자동으로 부를 때 */
+    /** 위젯이 있으면 상태를 새로 받아 모든 위젯을 그림 (어디서 불러도 됨). 화면 켜진 동안 2분 갱신처럼 자동으로 부를 때 */
     static void refresh(Context ctx) { refresh(ctx, false); }
 
     /** force = 사용자가 ⟳ 를 누르거나 창을 고르는 등 지금 바로 (간격 제한 무시) */
@@ -403,7 +403,7 @@ public class WidgetProvider extends AppWidgetProvider {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         am.cancel(pi);
         if (elapsedAt == Long.MAX_VALUE) return;
-        am.set(AlarmManager.ELAPSED_REALTIME, elapsedAt + 5_000, pi); // 정확할 필요 없음 (화면 켜져 있으면 1분마다 어차피 갱신)
+        am.set(AlarmManager.ELAPSED_REALTIME, elapsedAt + 5_000, pi); // 정확할 필요 없음 (화면 켜져 있으면 2분마다 어차피 갱신)
     }
 
     /** 칭호 [..] 【..】 등을 뗀 닉네임 (사이트와 같은 규칙) */

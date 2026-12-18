@@ -24,7 +24,7 @@ import org.json.JSONObject;
  * 백그라운드 알림 (즉시): 사이트 웹 푸시를 앱이 직접 받음.
  * 푸시 서버 연결을 계속 붙잡고 있다가 사이트가 보낸 알림이 오면 바로 띄움.
  * 받는 주소를 사이트에 한 번 등록해 두면 그 뒤로는 로그인 없이도 옴.
- * 위젯 갱신(화면 켜져 있는 동안 1분마다)도 여기서 맡음.
+ * 위젯 갱신(화면 켜져 있는 동안 2분마다)도 여기서 맡음.
  *
  * 스레드: 네트워크는 모두 작업 스레드. 화면(메인) 스레드는 예약·수신기만 다루고 락을 잡지 않음
  */
@@ -49,7 +49,7 @@ public class PushService extends Service {
     private Network lastNet;          // 메인 스레드에서만
     private ConnectivityManager.NetworkCallback netCb;
 
-    // ── 위젯 갱신: 화면이 켜져 있는 동안 1분마다 (시계 분이 바뀔 때) + 화면을 켜거나 잠금을 풀 때 ──
+    // ── 위젯 갱신: 화면이 켜져 있는 동안 2분마다 (시계 분 신호 두 번에 한 번) + 화면을 켜거나 잠금을 풀 때 ──
     private final android.content.BroadcastReceiver screenRx = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
