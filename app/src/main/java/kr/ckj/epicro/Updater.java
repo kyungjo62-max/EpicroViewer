@@ -37,8 +37,14 @@ public class Updater {
 
     Updater(Activity act) { this.act = act; }
 
+    private static final long AUTO_EVERY = 6 * 3600_000L; // 앱을 열 때 저절로 확인은 6시간에 한 번 (메뉴에서 누르면 언제든)
+
     /** @param manual true면 "최신 버전입니다"/오류도 알려줌 */
     void check(boolean manual) {
+        android.content.SharedPreferences p = act.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        if (!manual && now - p.getLong("upd_checked", 0) < AUTO_EVERY) return;
+        p.edit().putLong("upd_checked", now).apply();
         new Thread(() -> {
             try {
                 JSONArray list = new JSONArray(new String(get(API), "UTF-8"));

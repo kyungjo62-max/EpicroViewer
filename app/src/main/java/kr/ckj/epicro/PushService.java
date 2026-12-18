@@ -75,26 +75,14 @@ public class PushService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    private static boolean procSeen = false; // 이 앱 프로세스에서 서비스가 처음 뜨는지
-    private static final long ALIVE_EVERY = 10 * 60_000L;
-    private final Runnable aliveTick = new Runnable() {
-        @Override public void run() { ServiceLog.alive(PushService.this); main.postDelayed(this, ALIVE_EVERY); }
-    };
-
     @Override
     public void onCreate() {
         super.onCreate();
-        long lastAlive = ServiceLog.lastAliveIfKilled(this);
-        if (lastAlive > 0) ServiceLog.add(this, "앞의 서비스가 정상 종료 없이 사라짐 (마지막 확인 " + ServiceLog.hm(lastAlive) + ", 이후 10분 안)");
-        ServiceLog.add(this, "서비스 시작" + (procSeen ? "" : " (앱 프로세스 새로 시작)"));
-        procSeen = true;
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NID, buildWait(), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
             else startForeground(NID, buildWait());
         } catch (Exception e) {
             // 시스템이 백그라운드에서 다시 살릴 때 안드로이드가 막는 경우 → 튕기지 않고 조용히 끝냄 (앱을 열면 다시 시작)
-            ServiceLog.add(this, "시작 실패: 안드로이드가 막음 (" + e.getClass().getSimpleName() + ") → 앱을 열 때까지 꺼짐");
-            ServiceLog.cleanStop(this);
             stopping = true;
             stopSelf();
             return;
@@ -121,17 +109,14 @@ public class PushService extends Service {
         f.addAction(Intent.ACTION_TIME_TICK); // 1분마다 (화면 켜져 있을 때만 옴)
         try { registerReceiver(screenRx, f); } catch (Exception ignored) { }
         WidgetProvider.refresh(this);
-        main.post(aliveTick);
         OldApp.sync(this); // 폰을 켰을 때 등: 예전 앱이 남아 있으면 알림
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (stopping) return START_NOT_STICKY;
-        if (intent == null) ServiceLog.add(this, "시스템이 서비스를 다시 살림 (꺼졌던 것 자동 재시작)");
         String act = intent != null ? intent.getAction() : null;
         if (ACT_DISABLE.equals(act)) {
-            ServiceLog.add(this, "알림 끔 (메뉴) → 서비스 종료");
             stopping = true;
             main.removeCallbacksAndMessages(null);
             new Thread(() -> {
@@ -166,8 +151,6 @@ public class PushService extends Service {
 
     @Override
     public void onDestroy() {
-        ServiceLog.add(this, "서비스 정상 종료");
-        ServiceLog.cleanStop(this);
         stopping = true;
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(screenRx); } catch (Exception ignored) { }
@@ -176,20 +159,6 @@ public class PushService extends Service {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm != null && netCb != null) try { cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) { }
         super.onDestroy();
-    }
-
-    @Override
-    public void onTaskRemoved(Intent rootIntent) {
-        ServiceLog.add(this, "최근 앱 목록에서 앱을 지움 (서비스는 계속)");
-        super.onTaskRemoved(rootIntent);
-    }
-
-    private int lastTrim = -1;
-    @Override
-    public void onTrimMemory(int level) {
-        super.onTrimMemory(level);
-        // 폰 메모리가 모자라다는 신호 (이 뒤에 앱이 정리될 수 있음). 같은 단계는 한 번만, 화면에서 내려감(UI_HIDDEN)은 빼고
-        if (level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN && level != lastTrim) { lastTrim = level; ServiceLog.add(this, "폰 메모리 부족 신호 (" + level + ")"); }
     }
 
     /** OkHttp 준비가 무거워서 처음 쓸 때 작업 스레드에서 만듦 */

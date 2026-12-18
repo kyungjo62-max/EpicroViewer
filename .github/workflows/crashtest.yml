@@ -19,6 +19,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: '8.14.3'
+      # 배포와 같은 빌드(시험 기능 없음)도 줄이기 설정에서 문제없이 만들어지는지, 크기는 얼마인지
+      - run: gradle :app:assembleRelease && cp app/build/outputs/apk/release/*.apk plain.apk && ls -l plain.apk && unzip -l plain.apk | grep -E "classes.*dex"
       - run: gradle :app:assembleRelease -Pselftest=1
       - run: ls -l app/build/outputs/apk/release/
       - name: Enable KVM

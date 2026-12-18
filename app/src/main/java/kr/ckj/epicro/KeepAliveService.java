@@ -68,8 +68,6 @@ public class KeepAliveService extends Service {
         alert.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
         nm.createNotificationChannel(keep);
         nm.createNotificationChannel(alert);
-        nm.deleteNotificationChannel("keepalive");
-        nm.deleteNotificationChannel("remote_alert");
     }
 
     static PendingIntent openApp(Context c) {
