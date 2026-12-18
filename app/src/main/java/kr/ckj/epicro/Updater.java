@@ -107,7 +107,7 @@ public class Updater {
 
     /** 한 줄 요약: 괄호·줄표 뒤 자세한 설명은 빼고, 그래도 길면 줄임 (읽기 편하게) */
     static String gist(String t) {
-        for (String cut : new String[]{" (", " — ", " → "}) { int i = t.indexOf(cut); if (i > 8) t = t.substring(0, i); }
+        for (String cut : new String[]{" (", " — ", " → ", ": "}) { int i = t.indexOf(cut); if (i > 8) t = t.substring(0, i); }
         return t.length() > 60 ? t.substring(0, 58) + "…" : t;
     }
 
