@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 테마 아이콘(안드로이드 13+)용 한 색 그림 -->
+<!-- 테마 아이콘(안드로이드 13+)용 한 색 그림: 조각난 E -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.86" android:scaleY="0.86" android:pivotX="54" android:pivotY="54">
-    <path android:pathData="M33,31 H75 A6,6 0 0 1 81,37 V63 A6,6 0 0 1 75,69 H33 A6,6 0 0 1 27,63 V37 A6,6 0 0 1 33,31 Z"
-        android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:strokeLineJoin="round" />
-    <path android:pathData="M54,69 V77 M43,78 H65"
-        android:strokeColor="#FFFFFF" android:strokeWidth="4.5" android:strokeLineCap="round" />
-    <path android:pathData="M33,52 H42 L46.5,42.5 L52.5,61 L57.5,46 L61,52 H75"
-        android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="54" android:pivotY="54">
+        <path android:pathData="M46,36 H67 M46,54 H62 M46,72 H67 M40,41 V49 M40,59 V67"
+            android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round" />
     </group>
 </vector>

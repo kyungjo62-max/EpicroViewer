@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 앱 아이콘 그림: 모니터 + 상태 맥박선 (적응형 아이콘 108dp, 가운데 66dp 안에) -->
+<!-- 앱 아이콘 그림: 전광판 숫자처럼 조각난 E + 네온 빛 (적응형 아이콘 108dp, 가운데 66dp 안에) -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.86" android:scaleY="0.86" android:pivotX="54" android:pivotY="54">
-    <path android:pathData="M33,31 H75 A6,6 0 0 1 81,37 V63 A6,6 0 0 1 75,69 H33 A6,6 0 0 1 27,63 V37 A6,6 0 0 1 33,31 Z"
-        android:strokeColor="#F0EEE9" android:strokeWidth="4.5" android:strokeLineJoin="round" />
-    <path android:pathData="M54,69 V77 M43,78 H65"
-        android:strokeColor="#F0EEE9" android:strokeWidth="4.5" android:strokeLineCap="round" />
-    <path android:pathData="M33,52 H42 L46.5,42.5 L52.5,61 L57.5,46 L61,52 H75"
-        android:strokeColor="#6CC497" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="54" android:pivotY="54">
+        <!-- 빛 번짐 (바깥일수록 옅게) -->
+        <path android:pathData="M46,36 H67 M46,54 H62 M46,72 H67 M40,41 V49 M40,59 V67"
+            android:strokeColor="#4FE3B0" android:strokeWidth="20.5" android:strokeAlpha="0.05" android:strokeLineCap="round" />
+        <path android:pathData="M46,36 H67 M46,54 H62 M46,72 H67 M40,41 V49 M40,59 V67"
+            android:strokeColor="#4FE3B0" android:strokeWidth="16.5" android:strokeAlpha="0.08" android:strokeLineCap="round" />
+        <path android:pathData="M46,36 H67 M46,54 H62 M46,72 H67 M40,41 V49 M40,59 V67"
+            android:strokeColor="#4FE3B0" android:strokeWidth="12.5" android:strokeAlpha="0.14" android:strokeLineCap="round" />
+        <path android:pathData="M46,36 H67 M46,54 H62 M46,72 H67 M40,41 V49 M40,59 V67"
+            android:strokeColor="#4FE3B0" android:strokeWidth="9.5" android:strokeAlpha="0.25" android:strokeLineCap="round" />
+        <!-- 네온 관 + 가운데 밝은 심 -->
+        <path android:pathData="M46,36 H67 M46,54 H62 M46,72 H67 M40,41 V49 M40,59 V67"
+            android:strokeColor="#4FE3B0" android:strokeWidth="6.5" android:strokeLineCap="round" />
+        <path android:pathData="M46,36 H67 M46,54 H62 M46,72 H67 M40,41 V49 M40,59 V67"
+            android:strokeColor="#E6FFF6" android:strokeWidth="2.9" android:strokeLineCap="round" />
     </group>
 </vector>
