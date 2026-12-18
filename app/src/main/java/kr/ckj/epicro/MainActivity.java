@@ -297,6 +297,7 @@ public class MainActivity extends Activity {
                 if (view != web) return true;
                 WebView old = web;
                 webPaused = false;
+                exitFullView(); // 전체 화면 영상이 새 화면을 가린 채 남지 않게
                 setRemote(false);
                 setupWebView();
                 web.resumeTimers(); // 정지 상태였을 수 있음 (전역 설정)
@@ -583,7 +584,7 @@ public class MainActivity extends Activity {
         if (Updater.ACTION_INSTALL_STATUS.equals(i.getAction()) && fromUs(i)) updater.onInstallStatus(i);
         // 알림을 눌러 들어옴 → 그 알림의 사이트 화면으로 (원격 중이면 원격은 그대로 둠)
         String url = i.getStringExtra(AlertChecker.EXTRA_URL);
-        if (url != null && web != null && !remoteOn && hasJoinUrl() && safePath(url)) web.loadUrl("https://epicro.kr" + url);
+        if (url != null && web != null && !remoteOn && hasJoinUrl() && safePath(url) && fromUs(i)) web.loadUrl("https://epicro.kr" + url);
         i.removeExtra(AlertChecker.EXTRA_URL);
         // 시험용: 위젯 모양 미리보기 (에뮬레이터 테스트에서 화면 확인)
         if (i.getBooleanExtra("widget_preview", false) && isEmulator()) {
@@ -614,6 +615,9 @@ public class MainActivity extends Activity {
         Uri u = Uri.parse("https://epicro.kr" + path);
         return "epicro.kr".equals(u.getHost());
     }
+
+    /** 화면이 아직 살아 있는지 (작업 스레드·웹 답이 늦게 돌아왔을 때 확인) */
+    private boolean alive() { return web != null && !isFinishing() && !isDestroyed(); }
 
     private boolean hasJoinUrl() {
         return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_JOIN, null) != null; // 있는지만 (풀 필요 없음)
@@ -678,12 +682,15 @@ public class MainActivity extends Activity {
             case 4: askJoinUrl(); return true;
             case 5:
                 Toast.makeText(this, "로그아웃 중…", Toast.LENGTH_SHORT).show();
+                final Context app = getApplicationContext();
                 new Thread(() -> {
                     unsubscribeSiteNow(); // 예전 계정 알림이 계속 오지 않게 (로그인 정보가 있을 때 해야 함)
                     handler.post(() -> {
+                        // 그사이 앱을 닫았어도 로그아웃은 끝냄 (쿠키·알림 등록), 화면 일은 화면이 살아 있을 때만
                         CookieManager.getInstance().removeAllCookies(v -> CookieManager.getInstance().flush());
+                        if (AlertChecker.enabled(app)) PushService.rotate(app); // 다시 로그인하면 새 계정으로 등록
+                        if (!alive()) return;
                         web.clearCache(true);
-                        if (AlertChecker.enabled(this)) PushService.rotate(this); // 다시 로그인하면 새 계정으로 등록
                         askJoinUrl();
                     });
                 }).start();
@@ -766,7 +773,7 @@ public class MainActivity extends Activity {
                     labels[i] = kinds.getJSONObject(i).getString("label");
                     checked[i] = on.contains(keys[i]);
                 }
-                handler.post(() -> new AlertDialog.Builder(this)
+                handler.post(() -> { if (alive()) new AlertDialog.Builder(this)
                         .setTitle("받을 알림 종류")
                         .setMultiChoiceItems(labels, checked, (d, w, c) -> checked[w] = c)
                         .setPositiveButton("저장", (d, w) -> new Thread(() -> {
@@ -774,15 +781,15 @@ public class MainActivity extends Activity {
                                 org.json.JSONArray pick = new org.json.JSONArray();
                                 for (int i = 0; i < keys.length; i++) if (checked[i]) pick.put(keys[i]);
                                 String[] s2 = pc.put("/api/push/alerts", new org.json.JSONObject().put("alerts", pick));
-                                handler.post(() -> Toast.makeText(this, s2[0].startsWith("2") ? "저장했습니다" : "저장 실패 (" + s2[0] + ")", Toast.LENGTH_SHORT).show());
+                                handler.post(() -> Toast.makeText(getApplicationContext(), s2[0].startsWith("2") ? "저장했습니다" : "저장 실패 (" + s2[0] + ")", Toast.LENGTH_SHORT).show());
                             } catch (Exception e) {
-                                handler.post(() -> Toast.makeText(this, "저장 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+                                handler.post(() -> Toast.makeText(getApplicationContext(), "저장 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show());
                             }
                         }).start())
                         .setNegativeButton("닫기", null)
-                        .show());
+                        .show(); });
             } catch (Exception e) {
-                handler.post(() -> Toast.makeText(this, "불러오지 못했습니다: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                handler.post(() -> Toast.makeText(getApplicationContext(), "불러오지 못했습니다: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
     }
@@ -852,6 +859,7 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 if (web == null || isFinishing() || remoteOn || !key.equals(pendingRemote)) return;
                 web.evaluateJavascript(js, v -> {
+                    if (!alive()) return; // 답이 오기 전에 화면이 닫힘
                     long waited = SystemClock.elapsedRealtime() - start;
                     if ("\"ok\"".equals(v)) { pendingRemote = null; return; }
                     if ("\"loading\"".equals(v) && waited > 20_000 && !reloaded[0]) { reloaded[0] = true; web.reload(); }

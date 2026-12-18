@@ -10,7 +10,9 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 
 /**
@@ -35,6 +37,15 @@ public class KeepAliveService extends Service {
 
     private PowerManager.WakeLock wake;
     private WifiManager.WifiLock wifi;
+    // 깨워 두기는 12시간 제한을 걸고, 원격이 계속되면 6시간마다 다시 연장 (12시간 넘게 원격해도 풀리지 않게)
+    private static final long WAKE_MS = 12 * 60 * 60 * 1000L, RENEW_MS = 6 * 60 * 60 * 1000L;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable renewWake = new Runnable() {
+        @Override public void run() {
+            if (wake != null) wake.acquire(WAKE_MS);
+            main.postDelayed(this, RENEW_MS);
+        }
+    };
 
     static void start(Context c) {
         Intent i = new Intent(c, KeepAliveService.class);
@@ -134,9 +145,11 @@ public class KeepAliveService extends Service {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "epicro:keepalive");
             wake.setReferenceCounted(false);
-            wake.acquire(12 * 60 * 60 * 1000L); // 최대 12시간
+            main.removeCallbacks(renewWake);
+            renewWake.run(); // 지금 잡고, 6시간마다 연장
         }
-        if (wifi == null) {
+        // 와이파이 절전 막기: 안드로이드 14+ 에서는 이 잠금이 아무 효과가 없어서 13 이하에서만
+        if (wifi == null && Build.VERSION.SDK_INT < 34) {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
             if (wm != null) {
                 wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "epicro:wifi");
@@ -150,6 +163,7 @@ public class KeepAliveService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        main.removeCallbacks(renewWake);
         if (wake != null && wake.isHeld()) wake.release();
         if (wifi != null && wifi.isHeld()) wifi.release();
         wake = null;

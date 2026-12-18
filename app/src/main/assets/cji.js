@@ -167,20 +167,38 @@
   function sendRaw(msg) { var v = viewer(); if (!v || typeof viewerSend !== 'function') return false; viewerSend(v, msg); return true; }
 
   // 키를 순서대로 조금씩 띄워 보냄 (PC 입력기가 따라오게)
-  var queue = [], busy = false, shiftHeld = false;
+  var queue = [], busy = false, held = {}; // held: 이 자판이 눌렀는데 아직 뗌을 못 보낸 키 (Shift·Alt·숫자패드 등)
   function pump() {
     if (!queue.length) { busy = false; return; }
     busy = true; var m = queue.shift();
     if (m.wait) { setTimeout(pump, m.wait); return; } // 채팅 열림·처리를 기다리는 틈
     try {
       if (!sendRaw(m)) throw new Error('no viewer');
-      if (m.k === 'Shift') shiftHeld = !!m.down;
+      if (m.t === 'key' && m.down === true) { held[m.k] = 1; delete stuck[m.k]; }
+      else if (m.t === 'key' && m.down === false) delete held[m.k];
     } catch (e) {
-      // 보내기 실패: 남은 키는 버리고, 눌린 Shift 는 풀어 둠
+      // 보내기 실패: 남은 키는 버리고, 눌린 채인 키는 모두 뗌
       queue = [];
-      if (shiftHeld) { try { sendRaw({ t: 'key', k: 'Shift', down: false }); } catch (e2) { } shiftHeld = false; }
+      releaseHeld();
     }
     setTimeout(pump, 12);
+  }
+  /** 이 자판이 눌러 둔 키를 모두 뗌. 연결이 잠깐 끊겨 못 보냈으면 0.5초마다 다시 (최대 10초) */
+  var stuck = {}, stuckTimer = null, stuckTries = 0;
+  function releaseHeld() {
+    Object.keys(held).forEach(function (k) { stuck[k] = 1; });
+    held = {}; stuckTries = 0;
+    retryStuck();
+  }
+  function retryStuck() {
+    clearTimeout(stuckTimer); stuckTimer = null;
+    Object.keys(stuck).forEach(function (k) {
+      var ok = false;
+      try { ok = sendRaw({ t: 'key', k: k, down: false }); } catch (e) { }
+      if (ok) delete stuck[k];
+    });
+    if (!Object.keys(stuck).length) return;
+    if (stuckTries++ < 20) stuckTimer = setTimeout(retryStuck, 500); else stuck = {};
   }
   function enqueue(m) { queue.push(m); if (!busy) pump(); }
   function tap(k, withShift) {
@@ -528,14 +546,14 @@
     setTimeout(function () { releaseMods(viewer()); }, 30);
   }, true);
 
-  // 원격을 끄면(끝내기·페이지 닫힘) 눌려 있던 키를 무조건 모두 풂 (PC 에 Ctrl·Shift 등이 눌린 채 남지 않게)
+  // 원격을 끄거나(끝내기·페이지 닫힘) 앱을 홈으로 내리면 눌려 있던 키를 무조건 모두 풂 (PC 에 Ctrl·Alt·Shift 등이 눌린 채 남지 않게)
   function releaseEverything() {
+    queue = []; // 보내던 글자(채팅 버튼 등)는 멈춤
     var v = viewer();
-    if (!v) return;
-    releaseMods(v);
+    if (!v) { held = {}; return; }
+    releaseHeld(); // 이 자판(천지인·채팅 버튼)이 누른 키
+    releaseMods(v); // 사이트 자판에서 켜 둔 Ctrl·Alt·Shift·윈도우 키
     try { v.releaseAll && v.releaseAll(); } catch (e) { } // 사이트 쪽: 누르고 있던 키·마우스 버튼까지
-    queue = [];
-    if (shiftHeld) { try { sendRaw({ t: 'key', k: 'Shift', down: false }); } catch (e) { } shiftHeld = false; }
   }
   window.__epReleaseKeys = releaseEverything; // 앱이 화면을 닫기 직전에 부름
   // 끝내기: 사이트가 연결을 닫기 전에(누르는 순간) 먼저 키를 풂
@@ -660,6 +678,7 @@
     var bg = window.__epBg === true, vid = v.el && v.el.querySelector('video');
     if (bg && !v.__epPaused) {
       v.__epPaused = true;
+      releaseEverything(); // 홈으로 나가면 손을 뗀 것과 같음 (누른 채 나가 뗌이 안 간 키 포함)
       if (v.statsTimer) { clearInterval(v.statsTimer); v.statsTimer = null; }
       try { if (vid) vid.pause(); } catch (e) { }
     } else if (!bg && v.__epPaused) {
