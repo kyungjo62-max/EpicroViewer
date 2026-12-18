@@ -217,7 +217,7 @@ public class MainActivity extends Activity {
         // 예전 15분 확인 작업이 남아 있으면 지움 (v34 에서 뺌, 사이트 웹 푸시로 즉시 받음)
         try { ((android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE)).cancel(100); } catch (Exception ignored) { }
         // 알림 받기는 화면이 다 뜬 뒤에 시작 (앱 켜질 때 느려지지 않게)
-        handler.postDelayed(() -> { if (AlertChecker.enabled(this)) { PushService.verify(this); offerHideWait(); } }, 4000);
+        handler.postDelayed(() -> { if (AlertChecker.enabled(this)) PushService.verify(this); }, 4000);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -232,13 +232,16 @@ public class MainActivity extends Activity {
             web.restoreState(savedInstanceState);
         } else if (hasJoinUrl()) {
             web.loadUrl(STATUS_URL);
-        } else {
-            askJoinUrl();
+        } else if (introSeen()) {
+            askJoinUrl(); // 처음이면 앱 안내를 읽은 뒤에
         }
 
         handler.postDelayed(remotePoll, REMOTE_POLL_MS);
         handler.postDelayed(pageAlertTask, PAGE_ALERT_MS);
-        if (savedInstanceState == null) { updater.check(false); askBatteryExemption(false); }
+        if (savedInstanceState == null) {
+            updater.check(false);
+            if (introSeen()) askBatteryExemption(false); else showIntro(true);
+        }
         handleIntent(getIntent());
     }
 
@@ -602,10 +605,9 @@ public class MainActivity extends Activity {
         String url = i.getStringExtra(AlertChecker.EXTRA_URL);
         if (url != null && web != null && !remoteOn && hasJoinUrl() && safePath(url) && fromUs(i)) web.loadUrl("https://epicro.kr" + url);
         i.removeExtra(AlertChecker.EXTRA_URL);
-        // 시험용: 위젯 모양 미리보기 (에뮬레이터 테스트에서 화면 확인)
-        if (i.getBooleanExtra("widget_preview", false) && isEmulator()) {
+        // 시험용: 위젯 모양 미리보기 (시험 빌드에만 있음, 배포 앱에는 이 코드가 없음)
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("widget_preview", false)) {
             i.removeExtra("widget_preview");
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("hide_wait_asked", true).apply(); // 미리보기를 가리지 않게
             showWidgetPreview();
             PushClient.selfTest(this); // 시험: 줄인 빌드에서 OkHttp(HTTP·WebSocket) 동작 확인
             handler.postDelayed(() -> showRemoteEnded("dev1:0"), 1500); // 시험: 원격 끝냄 알림 (다시 원격). 화면이 뜰 때 지우는 것 뒤에
@@ -620,6 +622,7 @@ public class MainActivity extends Activity {
                 t.edit().clear().apply();
             } catch (Exception e) { android.util.Log.i("epicro", "SECURESTORE FAIL " + e); }
         }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("update_preview", false)) { i.removeExtra("update_preview"); updater.previewForTest(); }
         // 위젯 [원격 시작]
         String key = i.getStringExtra(WidgetProvider.EXTRA_REMOTE);
         if (key != null && web != null && hasJoinUrl() && fromUs(i)) startRemoteFromWidget(key);
@@ -679,6 +682,7 @@ public class MainActivity extends Activity {
         menu.add(2, 14, 21, "백업 원격 (크롬 원격 데스크톱)");
         menu.add(3, 7, 30, "배터리 최적화 제외 설정");
         menu.add(3, 6, 31, "업데이트 확인 (v" + BuildConfig.VERSION_CODE + ")");
+        menu.add(3, 16, 32, "앱 안내 · 약관");
         menu.add(4, 4, 40, "다시 로그인 (키 링크)");
         menu.add(4, 5, 41, "로그아웃 (쿠키 삭제)");
         if (Build.VERSION.SDK_INT >= 28) menu.setGroupDividerEnabled(true);
@@ -717,6 +721,7 @@ public class MainActivity extends Activity {
             case 12: openWaitChannelSettings(); return true;
             case 13: chooseAlertKinds(); return true;
             case 14: openBackupRemote(); return true;
+            case 16: showIntro(false); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
@@ -744,20 +749,50 @@ public class MainActivity extends Activity {
         return super.onOptionsItemSelected(item);
     }
 
-    /** 고정 알림 숨기기: 처음 한 번, 그 항목 설정 화면을 바로 열어 줌 (앱이 직접 끌 수는 없음) */
-    private void offerHideWait() {
-        if (Build.VERSION.SDK_INT < 26 || isFinishing()) return;
-        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (p.getBoolean("hide_wait_asked", false)) return;
-        android.app.NotificationChannel ch = getSystemService(android.app.NotificationManager.class).getNotificationChannel(PushService.CH_WAIT);
-        if (ch == null || ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) return; // 이미 꺼 둠
-        p.edit().putBoolean("hide_wait_asked", true).apply();
-        new AlertDialog.Builder(this)
-                .setTitle("고정 알림 숨기기")
-                .setMessage("알림을 바로 받는 동안 알림창에 \"epicro 알림 받는 중\"이 떠 있습니다.\n\n다음 화면에서 스위치를 끄면 알림창에서 사라집니다. 사이트 알림은 그대로 옵니다.")
-                .setPositiveButton("숨기러 가기", (d, w) -> openWaitChannelSettings())
-                .setNegativeButton("그냥 두기", null)
+    // ---- 앱 안내 (처음 한 번 + 메뉴 [앱 안내 · 약관]): 앱이 하는 일·보내는 정보·업데이트·지우기 ----
+    private boolean introSeen() { return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("intro_seen", false); }
+
+    private static final String[][] INTRO = {
+            {"\uD83D\uDCF1", "epicro.kr 화면", "을 앱으로 보여 줘요 (원격·매크로·위젯)"},
+            {"\uD83D\uDD14", "알림 바로 받기", " — 백그라운드에서 연결을 유지해요. 알림창의 \"epicro 알림 받는 중\"이 그 표시 (Mozilla 공개 푸시 서버 경유). 메뉴에서 끌 수 있어요"},
+            {"\uD83D\uDD12", "보내는 정보", "는 epicro.kr 로그인으로 사이트에 하는 요청뿐. 키 링크는 폰에 암호화해 저장"},
+            {"\u2B06\uFE0F", "업데이트", "는 GitHub 에서 확인 → 바뀐 점을 보고 [업데이트]를 눌러야 설치"},
+            {"\uD83D\uDD0B", "배터리 최적화 제외", "는 원격·알림이 끊기지 않게 부탁하는 것. 폰 설정에서 언제든 되돌리기"},
+            {"\uD83D\uDDD1\uFE0F", "지우기", "는 보통 앱처럼, 남는 것 없음"},
+    };
+
+    /** first = 처음 실행 (읽으면 다시 안 뜸, 다음에 키 링크·배터리 순서로) */
+    private void showIntro(boolean first) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        for (String[] r : INTRO) {
+            if (sb.length() > 0) sb.append("\n\n");
+            sb.append(r[0]).append("  ");
+            int st = sb.length();
+            sb.append(r[1]);
+            sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, sb.length(), 0);
+            sb.append(r[2]);
+        }
+        // 약관 두 문서는 글자를 누르면 브라우저로 (앱 화면은 그대로)
+        sb.append("\n\n\uD83D\uDCC4  ");
+        int t1 = sb.length(); sb.append("이용약관");
+        sb.setSpan(new android.text.style.URLSpan("https://epicro.kr/terms.html"), t1, sb.length(), 0);
+        sb.append("  ·  ");
+        int t2 = sb.length(); sb.append("개인정보처리방침");
+        sb.setSpan(new android.text.style.URLSpan("https://epicro.kr/privacy.html"), t2, sb.length(), 0);
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle(first ? "epicro 상태 앱은 이렇게 동작해요" : "앱 안내")
+                .setMessage(sb)
+                .setCancelable(!first)
+                .setPositiveButton(first ? "확인했어요" : "닫기", (dd, w) -> {
+                    if (!first) return;
+                    // 읽었으면 다시 안 뜸 (메뉴 [앱 안내 · 약관]에서 다시 볼 수 있음) → 이어서 배터리·키 링크
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("intro_seen", true).apply();
+                    askBatteryExemption(false);
+                    if (!hasJoinUrl()) askJoinUrl();
+                })
                 .show();
+        android.widget.TextView tv = d.findViewById(android.R.id.message);
+        if (tv != null) tv.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
     }
 
     private void openWaitChannelSettings() {
@@ -809,11 +844,6 @@ public class MainActivity extends Activity {
                 handler.post(() -> Toast.makeText(getApplicationContext(), "불러오지 못했습니다: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
-    }
-
-    /** 자동 시험(에뮬레이터)에서만 시험용 기능을 켬 — 실제 폰에서는 다른 앱이 불러도 무시 */
-    private static boolean isEmulator() {
-        return "ranchu".equals(Build.HARDWARE) || "goldfish".equals(Build.HARDWARE) || Build.FINGERPRINT.contains("generic");
     }
 
     /** 시험용 위젯 미리보기: 예시 데이터로 실제 위젯 화면을 그려 보여 줌 + 원격 알림 버튼 모양 확인 */

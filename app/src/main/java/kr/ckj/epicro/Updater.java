@@ -29,7 +29,8 @@ public class Updater {
 
     static final String REPO = "kyungjo62-max/EpicroViewer";
     static final String ACTION_INSTALL_STATUS = "kr.ckj.epicro.INSTALL_STATUS";
-    private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
+    // 최근 릴리스 목록 (새 버전 찾기 + 건너뛴 버전들의 바뀐 점까지 한 번에)
+    private static final String API = "https://api.github.com/repos/" + REPO + "/releases?per_page=15";
 
     private final Activity act;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -40,19 +41,32 @@ public class Updater {
     void check(boolean manual) {
         new Thread(() -> {
             try {
-                JSONObject rel = new JSONObject(new String(get(API), "UTF-8"));
-                String tag = rel.optString("tag_name", "");
-                int latest = Integer.parseInt(tag.replaceAll("[^0-9]", ""));
-                int current = BuildConfig.VERSION_CODE;
+                JSONArray list = new JSONArray(new String(get(API), "UTF-8"));
+                int current = BuildConfig.VERSION_CODE, latest = 0;
                 String apkUrl = null;
-                JSONArray assets = rel.optJSONArray("assets");
-                if (assets != null) for (int i = 0; i < assets.length(); i++) {
-                    JSONObject a = assets.getJSONObject(i);
-                    if (a.optString("name").endsWith(".apk")) { apkUrl = a.optString("browser_download_url"); break; }
+                java.util.TreeMap<Integer, String> notes = new java.util.TreeMap<>(java.util.Collections.reverseOrder()); // 새 버전부터
+                for (int r = 0; r < list.length(); r++) {
+                    JSONObject rel = list.getJSONObject(r);
+                    if (rel.optBoolean("draft") || rel.optBoolean("prerelease")) continue;
+                    int v;
+                    try { v = Integer.parseInt(rel.optString("tag_name", "").replaceAll("[^0-9]", "")); } catch (Exception e) { continue; }
+                    if (v <= current) continue;
+                    notes.put(v, rel.optString("body", ""));
+                    if (v > latest) {
+                        String apk = null;
+                        JSONArray assets = rel.optJSONArray("assets");
+                        if (assets != null) for (int i = 0; i < assets.length(); i++) {
+                            JSONObject a = assets.getJSONObject(i);
+                            if (a.optString("name").endsWith(".apk")) { apk = a.optString("browser_download_url"); break; }
+                        }
+                        if (apk != null) { latest = v; apkUrl = apk; }
+                    }
                 }
                 final String url = apkUrl;
-                if (latest > current && url != null) {
-                    main.post(() -> askUpdate(latest, current, url));
+                final int newest = latest;
+                final CharSequence what = changes(notes);
+                if (newest > current && url != null) {
+                    main.post(() -> askUpdate(newest, current, url, what));
                 } else if (manual) {
                     toast("최신 버전입니다 (v" + current + ")");
                 }
@@ -62,11 +76,42 @@ public class Updater {
         }).start();
     }
 
-    private void askUpdate(int latest, int current, String url) {
+    /** 바뀐 점 (릴리스 노트 = CHANGELOG 그 버전 칸): 버전마다 굵은 머리 + 항목. 길면 앞의 몇 개만 */
+    static CharSequence changes(java.util.Map<Integer, String> notes) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        int shown = 0;
+        for (java.util.Map.Entry<Integer, String> e : notes.entrySet()) {
+            if (shown == 4) { sb.append("\n\n… 그 전 버전 ").append(String.valueOf(notes.size() - 4)).append("개"); break; }
+            if (sb.length() > 0) sb.append("\n\n");
+            int st = sb.length();
+            sb.append("v").append(String.valueOf(e.getKey()));
+            sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, sb.length(), 0);
+            for (String line : e.getValue().split("\n")) {
+                String t = line.trim();
+                if (t.isEmpty() || t.startsWith("#")) continue; // "## v54" 같은 머리줄은 위에서 씀
+                if (t.startsWith("- ") || t.startsWith("* ")) t = t.substring(2);
+                sb.append("\n• ").append(t);
+            }
+            shown++;
+        }
+        return sb;
+    }
+
+    /** 시험 빌드에서만: 업데이트 창 모양 확인 (실제 CHANGELOG 두 칸으로) */
+    void previewForTest() {
+        java.util.TreeMap<Integer, String> m = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
+        m.put(BuildConfig.VERSION_CODE + 2, "## v55\n- 처음 실행할 때 앱 안내 한 장 (앱이 하는 일·보내는 정보·업데이트·배터리·지우기, 이용약관·개인정보처리방침 링크). [확인했어요]를 누르면 다시 안 뜨고, ⋮ 메뉴 [앱 안내 · 약관]에서 다시 볼 수 있음\n- 업데이트 창에 바뀐 점 표시 (건너뛴 버전까지 새 버전부터)\n- 시험용 기능은 시험 빌드에만 넣음 — 배포 앱은 어디서 실행하든 똑같이 동작 (에뮬레이터 검사 코드 없앰)\n- \"고정 알림 숨기기\" 안내 창이 저절로 뜨지 않게 (⋮ 메뉴에는 그대로)\n\n");
+        m.put(BuildConfig.VERSION_CODE + 1, "## v54\n- 오토 마우스 줄이 깨져 화면을 많이 가리던 것 고침 (사이트가 선택 칸을 폭 100% 로 그려 이름·글자가 세로로 쪼개짐) → 다른 매크로 줄과 같은 한 줄 높이\n- 오토 마우스 자리 고정: [시작]을 누를 때 마우스 자리를 기억해 매번 그 자리로 옮긴 뒤 누름 (중간에 커서가 움직여도 같은 자리)\n- 오토 마우스 일시정지: 앱을 나가거나·화면이 꺼지거나·원격이 끊기거나·보는 화면(창/모니터)이 바뀌면 멈추고, 게임 화면 위 [▶ 계속]을 눌러야 이어서 누름 (시작한 창·화면에서만). [끝내기]·30분 자동 종료면 완전히 끝\n\n");
+        askUpdate(BuildConfig.VERSION_CODE + 2, BuildConfig.VERSION_CODE, "https://github.com/" + REPO, changes(m));
+    }
+
+    private void askUpdate(int latest, int current, String url, CharSequence what) {
         if (act.isFinishing()) return;
+        android.text.SpannableStringBuilder msg = new android.text.SpannableStringBuilder("v" + current + " → v" + latest);
+        if (what.length() > 0) msg.append("\n\n").append(what);
         new AlertDialog.Builder(act)
-                .setTitle("새 버전이 있습니다")
-                .setMessage("현재 v" + current + " → 최신 v" + latest + "\n지금 업데이트할까요?")
+                .setTitle("새 버전 · 바뀐 점")
+                .setMessage(msg)
                 .setPositiveButton("업데이트", (d, w) -> startDownload(url))
                 .setNegativeButton("나중에", null)
                 .show();

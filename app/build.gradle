@@ -16,6 +16,8 @@ android {
         targetSdk 35
         versionCode buildNo
         versionName "1.${buildNo}"
+        // 자동 시험용 기능(위젯 미리보기 등)은 시험 빌드(-Pselftest)에만 넣음. 배포 앱은 어디서 실행하든 똑같이 동작
+        buildConfigField "boolean", "SELFTEST", (project.findProperty('selftest') ? 'true' : 'false')
     }
 
     buildFeatures {
