@@ -139,6 +139,9 @@
     '.ep-chat-ov[hidden]{display:none}' +
     '.ep-chat-ov button{pointer-events:auto;min-height:0;margin:0;padding:.15em .45em;border:1px solid rgba(200,168,90,.85);border-radius:.25em;background:rgba(0,0,0,.6);color:#ffd75e;font:600 1em/1.15 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
     '.ep-chat-ov button:active{background:rgba(90,70,20,.85)}' +
+    '.ep-arow{display:flex;align-items:center;gap:10px;min-height:48px}.ep-arow .macro-state{flex:1}' +
+    '.ep-auto-pill{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #6e3a3a;border-radius:999px;background:rgba(92,43,43,.92);color:#fff;font:600 14px/1.2 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
+    '.ep-auto-pill[hidden]{display:none}.ep-auto-pill b{font-variant-numeric:tabular-nums}' +
     '.ep-qhead{margin:6px 0 0;font-size:13px;font-weight:700;color:#9aa0a6}.ep-cellq{margin-top:6px;padding-top:6px;border-top:1px solid #3c4043}.viewer-quality .viewer-dialog-box{max-height:calc(100% - 32px);overflow-y:auto}' +
     '@media (orientation: portrait){.viewer-bar{gap:5px;padding-left:6px;padding-right:6px}.viewer-bar>button{padding:0 10px}.viewer-bar>button.viewer-kb{min-width:44px}}' +
     '.ep-rotmenu{position:fixed;z-index:2147483647;display:flex;flex-direction:column;gap:4px;padding:6px;background:#1f2233;border:1px solid #444a66;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.5)}' +
@@ -282,6 +285,77 @@
     ov.hidden = !(v && v.control && onGameScreen(viewerEl));
     var fs = Math.max(9, Math.round((parseFloat(stage.style.width) || 0) * 0.022)); // 게임 글자 크기쯤 (영상 폭 기준, 화면 배치를 다시 읽지 않음)
     if (ov.__fs !== fs) { ov.__fs = fs; ov.style.fontSize = fs + 'px'; }
+  }
+
+  // ===== 오토 마우스 ([매크로] 메뉴): 왼쪽 클릭 100번 하고 저절로 꺼짐. PC 마우스가 지금 있는 자리를 누름 =====
+  var AUTO_N = 100, AUTO_MS = 100; // 0.1초마다 → 10초
+  var auto = null; // { v, done, timer }
+  function autoRender() {
+    var on = !!auto, st = on ? auto.done + ' / ' + AUTO_N : '왼쪽 클릭 ' + AUTO_N + '번';
+    document.querySelectorAll('.ep-arow').forEach(function (row) {
+      var s = row.querySelector('.macro-state'), b = row.querySelector('button');
+      s.textContent = st; s.classList.toggle('on', on);
+      b.textContent = on ? '중지' : '시작'; b.classList.toggle('stop', on);
+    });
+    document.querySelectorAll('.ep-auto-pill').forEach(function (p) {
+      p.hidden = !on;
+      if (on) p.querySelector('b').textContent = st;
+    });
+  }
+  function autoStop(msg) {
+    if (!auto) return;
+    clearInterval(auto.timer); auto = null;
+    autoRender();
+    if (msg) toast(msg);
+  }
+  function autoStart() {
+    if (auto || !canSend()) return;
+    var v = viewer();
+    auto = { v: v, done: 0, timer: setInterval(function () {
+      var cur = viewer();
+      if (!auto) return;
+      if (cur !== auto.v || !cur.control) { autoStop('원격 조작이 끊겨 오토 마우스를 멈췄습니다'); return; }
+      try { sendRaw({ t: 'click', b: 0 }); } catch (e) { }
+      auto.done++;
+      if (auto.done >= AUTO_N) { autoStop('오토 마우스 끝 (' + AUTO_N + '번)'); return; }
+      autoRender();
+    }, AUTO_MS) };
+    autoRender();
+    toast('오토 마우스: 왼쪽 클릭 ' + AUTO_N + '번 시작');
+  }
+  /** 영상 조작(클릭·드래그)으로 넘어가지 않게 막음 */
+  function shield(el) {
+    ['pointerdown', 'pointerup', 'pointermove', 'mousedown', 'touchstart'].forEach(function (t) {
+      el.addEventListener(t, function (e) { e.stopPropagation(); if (t === 'pointerdown') e.preventDefault(); });
+    });
+  }
+  function ensureAuto(viewerEl) {
+    var mp = viewerEl.querySelector('.viewer-macro-panel');
+    if (mp && !mp.querySelector('.ep-arow')) {
+      var row = document.createElement('div');
+      row.className = 'ep-arow'; // 사이트 매크로 줄(.macro-row)과 따로 (사이트가 상태를 덮어쓰지 않게)
+      row.innerHTML = '<span class="macro-name">오토 마우스</span><span class="macro-state muted"></span><button type="button" class="macro-toggle"></button>';
+      row.querySelector('button').addEventListener('click', function (e) {
+        e.stopPropagation(); // 사이트 매크로 처리로 넘기지 않음 (PC 에 모르는 명령이 가지 않게)
+        if (auto) { autoStop('오토 마우스 중지'); return; }
+        autoStart();
+        // 사이트 매크로처럼 누르면 메뉴를 닫음 (게임 화면이 보이게)
+        mp.hidden = true;
+        var mb = viewerEl.querySelector('.viewer-macro'); if (mb) mb.setAttribute('aria-pressed', 'false');
+      });
+      mp.appendChild(row);
+    }
+    var area = viewerEl.querySelector('.viewer-area');
+    if (area && !area.querySelector('.ep-auto-pill')) {
+      var p = document.createElement('div');
+      p.className = 'ep-auto-pill'; p.hidden = true;
+      p.innerHTML = '<span>오토 마우스</span><b></b><span>■ 중지</span>';
+      shield(p);
+      p.addEventListener('click', function (e) { e.stopPropagation(); autoStop('오토 마우스 중지'); });
+      area.appendChild(p);
+    }
+    if (auto) { var v = viewer(); if (v !== auto.v || !(v && v.control)) autoStop('원격 조작이 끊겨 오토 마우스를 멈췄습니다'); }
+    autoRender();
   }
 
   var panel, preview, grid;
@@ -555,14 +629,15 @@
     releaseMods(v); // 사이트 자판에서 켜 둔 Ctrl·Alt·Shift·윈도우 키
     try { v.releaseAll && v.releaseAll(); } catch (e) { } // 사이트 쪽: 누르고 있던 키·마우스 버튼까지
   }
-  window.__epReleaseKeys = releaseEverything; // 앱이 화면을 닫기 직전에 부름
+  function endAll() { autoStop(); releaseEverything(); } // 원격이 끝남: 오토 마우스도 멈춤
+  window.__epReleaseKeys = endAll; // 앱이 화면을 닫기 직전에 부름
   // 끝내기: 사이트가 연결을 닫기 전에(누르는 순간) 먼저 키를 풂
   ['pointerdown', 'click'].forEach(function (t) {
     document.addEventListener(t, function (e) {
-      if (e.target && e.target.closest && e.target.closest('.viewer-close')) releaseEverything();
+      if (e.target && e.target.closest && e.target.closest('.viewer-close')) endAll();
     }, true);
   });
-  window.addEventListener('pagehide', releaseEverything);
+  window.addEventListener('pagehide', endAll);
 
   // ===== 세로 화면: 영상을 자판을 열었을 때 자리에 고정 (자판을 열고 닫아도 영상이 그대로) =====
   // 사이트 viewerLayout 은 남는 칸 가운데에 둠 → 자판이 닫혀 있어도 "자판 위 남는 칸" 가운데로 계산 (가로는 사이트 그대로)
@@ -749,7 +824,7 @@
     if (window.__epBg === true) return; // 홈에 나가 있는 동안은 쉼 (돌아오면 앱이 __epQ 로 깨움)
     var el = document.querySelector('.viewer');
     if (!el) return;
-    patchLayout(); patchRender(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureChatOverlay(el); watchSiteKb(el);
+    patchLayout(); patchRender(); ensurePanel(el); ensureButton(el); ensureOrientButton(el); ensureChatOverlay(el); ensureAuto(el); watchSiteKb(el);
     try { ensureCellQuality(el); window.__epQ(); } catch (e) { }
     // 그 밖의 경로로 사이트 자판이 열려도 천지인은 닫음
     var site = el.querySelector('.viewer-kbd');
