@@ -254,7 +254,8 @@ public class WidgetProvider extends AppWidgetProvider {
     /** 레이아웃 칸 번호 (한 번 찾으면 기억) */
     private static int id(Context c, String name) {
         Integer v = IDS.get(name);
-        if (v == null) { v = c.getResources().getIdentifier(name, "id", c.getPackageName()); IDS.put(name, v); }
+        // 리소스 표의 패키지 이름으로 찾음 (앱 이름이 코드 패키지와 달라도 맞게)
+        if (v == null) { v = c.getResources().getIdentifier(name, "id", c.getResources().getResourcePackageName(R.id.root)); IDS.put(name, v); }
         return v;
     }
 

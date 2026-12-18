@@ -11,7 +11,8 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'kr.ckj.epicro'
+        // 앱 이름(패키지): 개발자 인증(제한 배포)은 새 이름만 등록돼서 kr.ckj.epicro → kr.ckj.epicroviewer (v57). 코드 패키지(namespace)는 그대로
+        applicationId 'kr.ckj.epicroviewer'
         minSdk 24
         targetSdk 35
         versionCode buildNo

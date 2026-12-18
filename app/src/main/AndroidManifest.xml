@@ -15,6 +15,8 @@
     <!-- 백업 원격: 크롬 원격 데스크톱이 깔려 있는지 보고 바로 열기 위해 (안드로이드 11+) -->
     <queries>
         <package android:name="com.google.chromeremotedesktop" />
+        <!-- 이름이 바뀌기 전의 예전 앱이 남아 있는지 (있으면 지우도록 안내) -->
+        <package android:name="kr.ckj.epicro" />
     </queries>
 
     <application

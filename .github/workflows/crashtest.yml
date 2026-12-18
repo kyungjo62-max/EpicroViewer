@@ -34,28 +34,33 @@ jobs:
           disable-animations: true
           profile: pixel_6
           script: |
+            curl -sL -o old.apk https://github.com/kyungjo62-max/EpicroViewer/releases/download/v56/epicro.apk && adb install old.apk && echo "OLD APP INSTALLED" || true
             adb install -r app/build/outputs/apk/release/*.apk
-            adb shell pm grant kr.ckj.epicro android.permission.POST_NOTIFICATIONS || true
-            adb shell dumpsys deviceidle whitelist +kr.ckj.epicro || true
+            adb shell pm grant kr.ckj.epicroviewer android.permission.POST_NOTIFICATIONS || true
+            adb shell dumpsys deviceidle whitelist +kr.ckj.epicroviewer || true
             adb logcat -c
-            adb shell am start -n kr.ckj.epicro/.MainActivity
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity
             sleep 25
             adb exec-out screencap -p > intro.png || true
             echo "===== CRASH LOG ====="; adb logcat -d -b crash || true
             echo "===== APP LOG ====="; adb logcat -d | grep -E "AndroidRuntime|FATAL|kr.ckj.epicro|epicro" | tail -120 || true
             echo "===== TOP ACTIVITY ====="; adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
             adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
-            adb shell am start -n kr.ckj.epicro/.MainActivity --ez widget_preview true
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez widget_preview true
             sleep 8
             adb exec-out screencap -p > widget.png || true
             echo "===== PNG BEGIN ====="; base64 -w 1500 widget.png | sed 's/^/B64:/'; echo "===== PNG END ====="
             echo "===== KEEPALIVE NOTI ====="; adb shell dumpsys notification --noredact | grep -A40 -E "pkg=kr.ckj.epicro.*keepalive_v2|keepalive_v2.*pkg=kr" | grep -E "actions=|android.title|android.text|\[[0-9]\] \"" | head -12 || true
             echo "===== REMOTE END NOTI ====="; adb shell dumpsys notification --noredact | grep -A30 -E "remote_alert_v2" | grep -E "android.title|android.text|contentIntent" | head -4 || true
             echo "===== PREVIEW LOG ====="; adb logcat -d | grep -E "widget preview|epicro.*Exception|SECURESTORE|SELFTEST" | head -20 || true
-            adb shell am start -n kr.ckj.epicro/.MainActivity --ez update_preview true; sleep 3
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez update_preview true; sleep 3
             adb exec-out screencap -p > update.png || true
             for f in intro update; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
-            echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicro | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez old_preview true; sleep 3
+            adb exec-out screencap -p > old.png || true
+            echo "===== old BEGIN ====="; base64 -w 1500 old.png | sed "s/^/B64old:/"; echo "===== old END ====="
+            echo "===== PACKAGES ====="; adb shell pm list packages | grep -E "kr.ckj" || true
+            echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicroviewer | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
