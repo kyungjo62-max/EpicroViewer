@@ -38,6 +38,8 @@ jobs:
             echo "::warning::KEYSTORE_B64 없음 - 디버그 키로 서명 (앱 내 업데이트 설치 불가)"
           fi
 
+      # 천지인 스크립트(cji.js)를 줄여서 넣음 (49KB → 약 30KB, 저장소 원본은 그대로). 안 되면 원본 그대로 빌드
+      - run: npx --yes terser@5.51.4 app/src/main/assets/cji.js -c -m -o app/src/main/assets/cji.js && ls -l app/src/main/assets/cji.js || echo "::warning::cji.js 줄이기 건너뜀"
       - run: gradle :app:assembleRelease
         env:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}

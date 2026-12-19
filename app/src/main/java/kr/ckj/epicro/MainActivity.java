@@ -497,10 +497,10 @@ public class MainActivity extends Activity {
     /** 사이트가 화면을 다시 그려도 앱 스타일·자판이 붙어 있게 (10초마다) */
     private void reapplyPageScripts() {
         if (web == null || webPaused) return;
-        web.evaluateJavascript(JS_APP_CSS, null);
-        applyKbdLayout();
-        // 천지인 스크립트(28KB)는 화면이 새로 그려져 빠졌을 때만 다시 넣음
-        web.evaluateJavascript("!!window.__epCji", v -> { if (!"true".equals(v)) applyCji(); });
+        // 스타일·가로 자판 배치를 다시 붙이고, 천지인 스크립트가 빠졌는지까지 한 번에 (웹 화면에 한 번만 보냄)
+        // 천지인 스크립트는 화면이 새로 그려져 빠졌을 때만 다시 넣음
+        web.evaluateJavascript(JS_APP_CSS + ";window.__epKbdMode=" + kbdLayout() + ";" + JS_KBD_LOOP + ";!!window.__epCji",
+                v -> { if (!"true".equals(v)) applyCji(); });
     }
 
     /** 앱을 켤 때: 5분 넘게 확인 안 했으면 바로 확인 → 그동안 온(못 본) 알림 띄우기 */

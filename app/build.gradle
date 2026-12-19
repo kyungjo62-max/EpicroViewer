@@ -50,6 +50,16 @@ android {
         }
     }
 
+    // APK 에서 안 쓰는 라이브러리 파일 빼기:
+    //  · OkHttp 공개 도메인 목록(41KB): 쿠키 저장(CookieJar)에만 쓰는데, 이 앱은 쿠키를 머리글로 직접 넣어 안 씀
+    //  · Kotlin 설명 파일: Kotlin 리플렉션에만 씀 (이 앱은 Java)
+    packaging {
+        resources {
+            excludes += ['okhttp3/internal/publicsuffix/publicsuffixes.gz', 'okhttp3/internal/publicsuffix/NOTICE',
+                         'kotlin/**/*.kotlin_builtins', 'META-INF/*.kotlin_module', 'META-INF/version-control-info.textproto']
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

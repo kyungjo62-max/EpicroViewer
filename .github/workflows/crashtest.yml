@@ -19,8 +19,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: '8.14.3'
+      # 천지인 스크립트(cji.js)를 줄여서 넣음 (49KB → 약 30KB, 저장소 원본은 그대로). 안 되면 원본 그대로 빌드
+      - run: npx --yes terser@5.51.4 app/src/main/assets/cji.js -c -m -o app/src/main/assets/cji.js && ls -l app/src/main/assets/cji.js || echo "::warning::cji.js 줄이기 건너뜀"
       # 배포와 같은 빌드(시험 기능 없음)도 줄이기 설정에서 문제없이 만들어지는지, 크기는 얼마인지
-      - run: gradle :app:assembleRelease && cp app/build/outputs/apk/release/*.apk plain.apk && ls -l plain.apk && unzip -l plain.apk | grep -E "classes.*dex"
+      - run: gradle :app:assembleRelease && cp app/build/outputs/apk/release/*.apk plain.apk && ls -l plain.apk && unzip -l plain.apk | grep -E "classes.*dex|publicsuffix|kotlin_builtins|cji.js|ic_launcher" || true
       - run: gradle :app:assembleRelease -Pselftest=1
       - run: ls -l app/build/outputs/apk/release/
       - name: Enable KVM
@@ -84,7 +86,7 @@ jobs:
             adb exec-out screencap -p > home.png || true
             echo "===== home BEGIN ====="; base64 -w 1500 home.png | sed "s/^/B64home:/"; echo "===== home END ====="
             echo "===== PACKAGES ====="; adb shell pm list packages | grep -E "kr.ckj" || true
-            echo "===== LATE CRASH LOG ====="; adb logcat -d -b crash || true; adb logcat -d | grep -E "SELFTEST|AndroidRuntime" | tail -8 || true
+            echo "===== LATE CRASH LOG ====="; adb logcat -d -b crash || true; adb logcat -d | grep -E "SELFTEST|AndroidRuntime|publicsuffix|PublicSuffix" | tail -10 || true
             echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicroviewer | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
