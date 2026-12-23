@@ -56,7 +56,7 @@ android {
     packaging {
         resources {
             excludes += ['okhttp3/internal/publicsuffix/publicsuffixes.gz', 'okhttp3/internal/publicsuffix/NOTICE',
-                         'kotlin/**/*.kotlin_builtins', 'META-INF/*.kotlin_module', 'META-INF/version-control-info.textproto']
+                         'kotlin/*.kotlin_builtins', 'kotlin/**/*.kotlin_builtins', 'META-INF/*.kotlin_module', 'META-INF/version-control-info.textproto']
         }
     }
 

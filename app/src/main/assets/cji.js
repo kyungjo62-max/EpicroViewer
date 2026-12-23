@@ -205,7 +205,13 @@
       if (ok) delete stuck[k];
     });
     if (!Object.keys(stuck).length) return;
-    if (stuckTries++ < 20) stuckTimer = setTimeout(retryStuck, 500); else stuck = {};
+    if (stuckTries++ < 20) stuckTimer = setTimeout(retryStuck, 500); else { saveStuck(Object.keys(stuck)); stuck = {}; } // 끝내 못 뗌: 다음 원격 때
+  }
+  // 연결이 끊겨 PC 에 눌린 채 남았을 수 있는 키: 기억해 두었다가 다음에 원격(조작)을 시작할 때 먼저 뗌
+  var SAVE_KEY = 'epStuckKeys';
+  function saveStuck(keys) {
+    if (!keys || !keys.length) return;
+    try { var o = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); keys.forEach(function (k) { o[k] = 1; }); localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) { }
   }
   function enqueue(m) { queue.push(m); if (!busy) pump(); }
   function tap(k, withShift) {
@@ -701,15 +707,66 @@
   }, true);
 
   // 원격을 끄거나(끝내기·페이지 닫힘) 앱을 홈으로 내리면 눌려 있던 키를 무조건 모두 풂 (PC 에 Ctrl·Alt·Shift 등이 눌린 채 남지 않게)
+  var siteHeld = {}; // 사이트 자판에서 손가락으로 누르고 있는 키 (뗄 때까지)
+  document.addEventListener('pointerdown', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button'), k = b && b.dataset.key;
+    if (k && !NOT_KEYS[k]) siteHeld[k] = 1;
+  }, true);
+  ['pointerup', 'pointercancel'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button'), k = b && b.dataset.key;
+      if (k) delete siteHeld[k]; else if (t === 'pointercancel') siteHeld = {};
+    }, true);
+  });
+  /** 원격이 끝나는 순간 눌려 있던 키 (이 자판·사이트 자판·켜 둔 조합 키) → 기억 (끊겨서 못 뗐을 때 다음 원격 시작 때 뗌) */
+  function rememberHeld() {
+    var v = viewer(), ks = Object.keys(held).concat(Object.keys(stuck), Object.keys(siteHeld));
+    try { if (v && v.sticky) v.sticky.forEach(function (k) { ks.push(k); }); } catch (e) { }
+    siteHeld = {};
+    saveStuck(ks);
+  }
   function releaseEverything() {
     queue = []; // 보내던 글자(채팅 버튼 등)는 멈춤
     var v = viewer();
-    if (!v) { held = {}; return; }
+    if (!v) { saveStuck(Object.keys(held)); held = {}; return; } // 보낼 곳이 없음: 다음 원격 때 뗌
     releaseHeld(); // 이 자판(천지인·채팅 버튼)이 누른 키
     releaseMods(v); // 사이트 자판에서 켜 둔 Ctrl·Alt·Shift·윈도우 키
     try { v.releaseAll && v.releaseAll(); } catch (e) { } // 사이트 쪽: 누르고 있던 키·마우스 버튼까지
   }
-  function endAll() { autoStop(); releaseEverything(); } // 원격이 끝남: 오토 마우스도 멈춤
+  function endAll() { rememberHeld(); autoStop(); releaseEverything(); } // 원격이 끝남: 오토 마우스도 멈춤
+
+  // 사이트가 어떤 길로 원격을 닫든 (뒤로 가기·연결 끊김 처리·다른 기기 접속 등) 닫기 직전에 먼저 키를 모두 풂
+  function wrapClose() {
+    try {
+      if (typeof viewerClose !== 'function' || viewerClose.__ep) return;
+      var orig = viewerClose;
+      var w = function () { try { endAll(); } catch (e) { } return orig.apply(this, arguments); };
+      w.__ep = 1;
+      window.viewerClose = w;
+    } catch (e) { }
+  }
+  wrapClose();
+
+  // 새로 원격(조작)을 시작하면: 지난번에 끊겨 PC 에 눌린 채 남았을 수 있는 키를 먼저 뗌
+  // (Ctrl·Alt·Shift·윈도우 키 + 기억해 둔 키. 연결이 자리 잡도록 1.5초·5초 뒤 두 번, 지금 누르고 있는 키는 건드리지 않음)
+  var cleanFor = null;
+  function cleanStart(v) {
+    if (!v || !v.control || v === cleanFor) return;
+    cleanFor = v;
+    [1500, 5000].forEach(function (ms, i) {
+      setTimeout(function () {
+        if (viewer() !== v) return;
+        var o = {};
+        try { o = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch (e) { }
+        Object.keys(MODS).forEach(function (k) { o[k] = 1; });
+        Object.keys(o).forEach(function (k) {
+          if (held[k] || siteHeld[k] || (v.sticky && v.sticky.has && v.sticky.has(k))) return;
+          try { viewerSend(v, { t: 'key', k: k, down: false }); } catch (e) { }
+        });
+        if (i === 1) try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
+      }, ms);
+    });
+  }
   window.__epReleaseKeys = endAll; // 앱이 화면을 닫기 직전에 부름
   // 끝내기: 사이트가 연결을 닫기 전에(누르는 순간) 먼저 키를 풂
   ['pointerdown', 'click'].forEach(function (t) {
@@ -908,6 +965,8 @@
   var lastRs = null;
   function remoteSignal(el) {
     var v = viewer(), s = (el ? '1' : '0') + (v ? 'v' : '');
+    wrapClose(); // 사이트가 닫기 함수를 새로 만들었으면 다시 감쌈
+    cleanStart(v);
     if (v && v.control) { var m = v.macro || {}; s += '|' + (v.key || '') + (m.boss ? 'b' : '') + (m.belt ? 'l' : '') + (m.war3 === false ? '' : 'w'); }
     if (s === lastRs) return;
     lastRs = s;
