@@ -999,7 +999,6 @@ public class MainActivity extends Activity {
     // ── 원격 중에 원격을 끊는 동작(새로고침·뒤로 가기·다시 로그인·로그아웃): 먼저 묻고, 키를 모두 뗀 뒤 정상 종료하고 진행 ──
     private static final int END_REFRESH = 0, END_BACK = 1, END_RELOGIN = 2, END_LOGOUT = 3;
     private static final String[] END_WHAT = {"새로고침하면", "", "다시 로그인하면", "로그아웃하면"};
-    private static final String[] END_VERB = {"새로고침", "뒤로", "다시 로그인", "로그아웃"};
 
     /** 원격 중이면 묻는 창을 띄우고 true (then 은 원격을 끝낸 뒤 실행). 원격이 아니면 false → 부른 쪽이 바로 진행 */
     private boolean confirmEndRemote(int kind, Runnable then) {
@@ -1012,7 +1011,7 @@ public class MainActivity extends Activity {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("원격 중입니다")
                 .setMessage((kind == END_BACK ? "원격을 끌까요?" : END_WHAT[kind] + " 원격이 꺼져요.") + "\n눌려 있는 키를 모두 뗀 뒤 끕니다.")
-                .setPositiveButton(kind == END_BACK ? "원격 끄기" : "원격 끄고 " + END_VERB[kind], (d, w) -> endRemoteThen(then))
+                .setPositiveButton("원격 끄기", (d, w) -> endRemoteThen(then))
                 .setNegativeButton("취소", null);
         b.show();
     }
