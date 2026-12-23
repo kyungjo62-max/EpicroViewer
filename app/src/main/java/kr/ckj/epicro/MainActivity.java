@@ -992,13 +992,13 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (fullView != null) { exitFullView(); return; } // 전체 화면이면 먼저 전체 화면만 닫음
-        if (web.canGoBack()) { if (!confirmEndRemote(END_BACK, () -> { if (web.canGoBack()) web.goBack(); })) web.goBack(); }
+        if (web.canGoBack()) { if (!confirmEndRemote(END_BACK, () -> { })) web.goBack(); } // 원격 중: [원격 끄기]면 원격만 끔 (페이지는 그대로)
         else super.onBackPressed(); // 앱을 나감 (원격 중이면 백그라운드에서 이어짐)
     }
 
     // ── 원격 중에 원격을 끊는 동작(새로고침·뒤로 가기·다시 로그인·로그아웃): 먼저 묻고, 키를 모두 뗀 뒤 정상 종료하고 진행 ──
     private static final int END_REFRESH = 0, END_BACK = 1, END_RELOGIN = 2, END_LOGOUT = 3;
-    private static final String[] END_WHAT = {"새로고침하면", "뒤로 가면", "다시 로그인하면", "로그아웃하면"};
+    private static final String[] END_WHAT = {"새로고침하면", "", "다시 로그인하면", "로그아웃하면"};
     private static final String[] END_VERB = {"새로고침", "뒤로", "다시 로그인", "로그아웃"};
 
     /** 원격 중이면 묻는 창을 띄우고 true (then 은 원격을 끝낸 뒤 실행). 원격이 아니면 false → 부른 쪽이 바로 진행 */
@@ -1011,8 +1011,8 @@ public class MainActivity extends Activity {
     private void showEndRemoteDialog(int kind, Runnable then) {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("원격 중입니다")
-                .setMessage(END_WHAT[kind] + " 원격이 끝나요.\n눌려 있는 키를 모두 뗀 뒤 끝냅니다.")
-                .setPositiveButton("원격 끝내고 " + END_VERB[kind], (d, w) -> endRemoteThen(then))
+                .setMessage((kind == END_BACK ? "원격을 끌까요?" : END_WHAT[kind] + " 원격이 꺼져요.") + "\n눌려 있는 키를 모두 뗀 뒤 끕니다.")
+                .setPositiveButton(kind == END_BACK ? "원격 끄기" : "원격 끄고 " + END_VERB[kind], (d, w) -> endRemoteThen(then))
                 .setNegativeButton("취소", null);
         b.show();
     }
