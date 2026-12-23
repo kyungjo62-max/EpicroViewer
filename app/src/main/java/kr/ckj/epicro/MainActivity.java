@@ -202,12 +202,21 @@ public class MainActivity extends Activity {
     /** 원격 켠 채 백그라운드 30분: 키를 모두 풀고 원격을 정상 종료 → 웹 화면 멈춤 → [다시 원격] 알림 */
     private void endRemoteIdle() {
         if (web == null) return;
+        final boolean[] done = {false};
+        handler.postDelayed(() -> { // 웹 화면이 멈춰 답이 안 오면: 그래도 연결 유지(깨우기 잠금)는 끝냄
+            if (done[0] || !alive()) return;
+            done[0] = true;
+            setRemote(false);
+            showRemoteEnded(null);
+            if (inBackground) enterBackgroundIdle();
+        }, 5000);
         web.evaluateJavascript("(function(){var k='';try{if(typeof remoteViewer!=='undefined'&&remoteViewer)k=remoteViewer.key||'';}catch(e){}"
                 + "try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
                 + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}return k;})()", v -> {
             String key = null;
             try { Object o = new org.json.JSONTokener(v).nextValue(); if (o instanceof String && ((String) o).contains(":")) key = (String) o; } catch (Exception ignored) { }
-            if (!alive()) return;
+            if (!alive() || done[0]) return;
+            done[0] = true;
             setRemote(false);
             showRemoteEnded(key);
             // 사이트가 끝냄을 마저 보낼 틈(1초)을 두고 웹 화면 멈춤 + 연결 유지 서비스 끔 (배터리)
@@ -626,6 +635,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.SELFTEST && i.getBooleanExtra("update_preview", false)) { i.removeExtra("update_preview"); updater.previewForTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("old_preview", false)) { i.removeExtra("old_preview"); offerRemoveOld(true); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("obt_preview", false)) { i.removeExtra("obt_preview"); updater.showObtainium(); }
+        if (BuildConfig.SELFTEST && i.hasExtra("endremote_preview")) { int k = i.getIntExtra("endremote_preview", 0); i.removeExtra("endremote_preview"); showEndRemoteDialog(k, () -> { }); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("updnoti_preview", false)) {
             i.removeExtra("updnoti_preview");
             java.util.TreeMap<Integer, String> m = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
@@ -733,9 +743,10 @@ public class MainActivity extends Activity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         switch (item.getItemId()) {
-            case 1: web.reload(); return true;
-            case 4: askJoinUrl(); return true;
+            case 1: if (!confirmEndRemote(END_REFRESH, () -> web.reload())) web.reload(); return true;
+            case 4: if (!confirmEndRemote(END_RELOGIN, this::askJoinUrl)) askJoinUrl(); return true;
             case 5:
+                if (confirmEndRemote(END_LOGOUT, () -> onOptionsItemSelected(item))) return true;
                 Toast.makeText(this, "로그아웃 중…", Toast.LENGTH_SHORT).show();
                 final Context app = getApplicationContext();
                 new Thread(() -> {
@@ -981,7 +992,38 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (fullView != null) { exitFullView(); return; } // 전체 화면이면 먼저 전체 화면만 닫음
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+        if (web.canGoBack()) { if (!confirmEndRemote(END_BACK, () -> { if (web.canGoBack()) web.goBack(); })) web.goBack(); }
+        else super.onBackPressed(); // 앱을 나감 (원격 중이면 백그라운드에서 이어짐)
+    }
+
+    // ── 원격 중에 원격을 끊는 동작(새로고침·뒤로 가기·다시 로그인·로그아웃): 먼저 묻고, 키를 모두 뗀 뒤 정상 종료하고 진행 ──
+    private static final int END_REFRESH = 0, END_BACK = 1, END_RELOGIN = 2, END_LOGOUT = 3;
+    private static final String[] END_WHAT = {"새로고침하면", "뒤로 가면", "다시 로그인하면", "로그아웃하면"};
+    private static final String[] END_VERB = {"새로고침", "뒤로", "다시 로그인", "로그아웃"};
+
+    /** 원격 중이면 묻는 창을 띄우고 true (then 은 원격을 끝낸 뒤 실행). 원격이 아니면 false → 부른 쪽이 바로 진행 */
+    private boolean confirmEndRemote(int kind, Runnable then) {
+        if (!remoteOn || !alive()) return false;
+        showEndRemoteDialog(kind, then);
+        return true;
+    }
+
+    private void showEndRemoteDialog(int kind, Runnable then) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("원격 중입니다")
+                .setMessage(END_WHAT[kind] + " 원격이 끝나요.\n눌려 있는 키를 모두 뗀 뒤 끝냅니다.")
+                .setPositiveButton("원격 끝내고 " + END_VERB[kind], (d, w) -> endRemoteThen(then))
+                .setNegativeButton("취소", null);
+        if (kind == END_BACK) b.setNeutralButton("앱 나가기 (원격 유지)", (d, w) -> moveTaskToBack(true));
+        b.show();
+    }
+
+    /** 키를 모두 떼고 원격을 정상 종료한 뒤(0.5초) 다음 동작 */
+    private void endRemoteThen(Runnable then) {
+        if (web == null) return;
+        web.evaluateJavascript("(function(){try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
+                + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}})()", null);
+        handler.postDelayed(() -> { if (!alive()) return; setRemote(false); then.run(); }, 500);
     }
 
     // ---- 포그라운드 / 백그라운드 ----
@@ -1018,7 +1060,7 @@ public class MainActivity extends Activity {
         inBackground = true; visible = false;
         handler.removeCallbacks(updTick);
         getSharedPreferences("widget", MODE_PRIVATE).edit().remove("need_login").apply(); // 앱을 열었으니 위젯 다시 시도
-        WidgetProvider.refresh(this, true); // 앱에서 나갈 때 위젯도 최신으로
+        WidgetProvider.refresh(this); // 앱에서 나갈 때 위젯도 최신으로 (최근 2분 안에 받았으면 건너뜀)
         bgSince = SystemClock.elapsedRealtime();
         CookieManager.getInstance().flush();
         if (remoteOn || webPaused) {

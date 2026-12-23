@@ -175,14 +175,33 @@
 
   // 키를 순서대로 조금씩 띄워 보냄 (PC 입력기가 따라오게)
   var queue = [], busy = false, held = {}; // held: 이 자판이 눌렀는데 아직 뗌을 못 보낸 키 (Shift·Alt·숫자패드 등)
+  var siteHeld = {}; // 사이트 자판에서 손가락으로 누르고 있는 키 (뗄 때까지)
+  var HELD_NOW = 'epHeldNow';
+  /** 지금 PC 에 눌려 있는 키를 기록해 둠 (웹 화면이 갑자기 죽어도 다음 원격 시작 때 뗌) */
+  function persistHeld() {
+    var o = {}, v = viewer();
+    Object.keys(held).forEach(function (k) { o[k] = 1; });
+    Object.keys(siteHeld).forEach(function (k) { o[k] = 1; });
+    try { if (v && v.sticky) v.sticky.forEach(function (k) { o[k] = 1; }); } catch (e) { }
+    var s = JSON.stringify(o);
+    if (s === persistHeld.last) return;
+    persistHeld.last = s;
+    try { if (s === '{}') localStorage.removeItem(HELD_NOW); else localStorage.setItem(HELD_NOW, s); } catch (e) { }
+  }
+  var pressing = []; // 천지인 자판에서 누르고 있는 손가락 (⌫ 길게 = 반복 지우기 등)
+  /** 누르고 있던 천지인 키의 반복·길게 누름을 모두 멈춤 (원격이 닫히거나 홈으로 나갈 때: 손을 뗀 것과 같음) */
+  function stopPressing() {
+    pressing.forEach(function (t) { clearTimeout(t.timer); clearInterval(t.rep); t.dead = true; try { t.b.classList.remove('down'); } catch (e) { } });
+    pressing = [];
+  }
   function pump() {
     if (!queue.length) { busy = false; return; }
     busy = true; var m = queue.shift();
     if (m.wait) { setTimeout(pump, m.wait); return; } // 채팅 열림·처리를 기다리는 틈
     try {
       if (!sendRaw(m)) throw new Error('no viewer');
-      if (m.t === 'key' && m.down === true) { held[m.k] = 1; delete stuck[m.k]; }
-      else if (m.t === 'key' && m.down === false) delete held[m.k];
+      if (m.t === 'key' && m.down === true) { held[m.k] = 1; delete stuck[m.k]; persistHeld(); }
+      else if (m.t === 'key' && m.down === false) { delete held[m.k]; persistHeld(); }
     } catch (e) {
       // 보내기 실패: 남은 키는 버리고, 눌린 채인 키는 모두 뗌
       queue = [];
@@ -213,7 +232,10 @@
     if (!keys || !keys.length) return;
     try { var o = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); keys.forEach(function (k) { o[k] = 1; }); localStorage.setItem(SAVE_KEY, JSON.stringify(o)); } catch (e) { }
   }
-  function enqueue(m) { queue.push(m); if (!busy) pump(); }
+  function enqueue(m) {
+    if (!busy && !queue.length) { var v = viewer(); if (v && v.sticky && v.sticky.size) releaseMods(v); } // 천지인·채팅으로 칠 때 Win·Shift 등이 같이 눌리지 않게
+    queue.push(m); if (!busy) pump();
+  }
   function tap(k, withShift) {
     if (withShift) enqueue({ t: 'key', k: 'Shift', down: true });
     enqueue({ t: 'key', k: k, down: true }); enqueue({ t: 'key', k: k, down: false });
@@ -362,6 +384,7 @@
       var why = autoBlock();
       if (why) { autoPause(why); return; }
       var v = viewer();
+      if (v.channel && v.channel.readyState !== 'open') { autoPause('off'); return; } // 연결이 끊긴 동안 누른 걸로 세지 않음
       try {
         if (auto.pos) { // 기억한 자리로 옮긴 뒤 누름 (그사이 커서가 움직였어도)
           if (v.cursor) { v.cursor.x = auto.pos.x; v.cursor.y = auto.pos.y; }
@@ -552,16 +575,26 @@
       var k = b.dataset.k, t = { b: b, k: k, timer: null, rep: null, done: false, at: Date.now() };
       touches[e.pointerId] = t;
       if (k === '한/영') {
-        t.timer = setTimeout(function () { t.done = true; togglePcHangul(); try { navigator.vibrate && navigator.vibrate(30); } catch (x) { } }, LONG);
+        pressing.push(t);
+        t.timer = setTimeout(function () { if (t.dead) return; t.done = true; togglePcHangul(); try { navigator.vibrate && navigator.vibrate(30); } catch (x) { } }, LONG);
         return; // 짧게 눌렀는지는 손을 뗄 때 판단
       }
       press(k);
-      if (k === '⌫') t.timer = setTimeout(function () { t.rep = setInterval(function () { press('⌫'); }, REPEAT_EVERY); }, REPEAT_DELAY);
+      pressing.push(t);
+      if (k === '⌫') t.timer = setTimeout(function () {
+        if (t.dead) return;
+        t.rep = setInterval(function () {
+          if (t.dead || !t.b.isConnected || !viewer()) { clearInterval(t.rep); t.dead = true; return; } // 원격 화면이 사라짐: 손을 뗀 것과 같음
+          press('⌫');
+        }, REPEAT_EVERY);
+      }, REPEAT_DELAY);
     });
     var end = function (e, cancelled) {
       var t = touches[e.pointerId]; if (!t) return;
       delete touches[e.pointerId];
+      pressing = pressing.filter(function (x) { return x !== t; });
       clearTimeout(t.timer); clearInterval(t.rep);
+      if (t.dead) { t.b.classList.remove('down'); return; } // 이미 멈춘 누름 (원격이 닫히는 사이 등)
       t.b.classList.remove('down');
       if (t.k === '한/영' && !t.done) {
         if (Date.now() - t.at >= LONG - 150) togglePcHangul(); // 길게 누르다 취소돼도 길게 누름으로
@@ -707,15 +740,15 @@
   }, true);
 
   // 원격을 끄거나(끝내기·페이지 닫힘) 앱을 홈으로 내리면 눌려 있던 키를 무조건 모두 풂 (PC 에 Ctrl·Alt·Shift 등이 눌린 채 남지 않게)
-  var siteHeld = {}; // 사이트 자판에서 손가락으로 누르고 있는 키 (뗄 때까지)
   document.addEventListener('pointerdown', function (e) {
     var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button'), k = b && b.dataset.key;
-    if (k && !NOT_KEYS[k]) siteHeld[k] = 1;
+    if (k && !NOT_KEYS[k]) { siteHeld[k] = 1; persistHeld(); }
   }, true);
   ['pointerup', 'pointercancel'].forEach(function (t) {
     document.addEventListener(t, function (e) {
       var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button'), k = b && b.dataset.key;
       if (k) delete siteHeld[k]; else if (t === 'pointercancel') siteHeld = {};
+      setTimeout(persistHeld, 60); // 사이트가 뗌·조합 키 풂을 보낸 뒤
     }, true);
   });
   /** 원격이 끝나는 순간 눌려 있던 키 (이 자판·사이트 자판·켜 둔 조합 키) → 기억 (끊겨서 못 뗐을 때 다음 원격 시작 때 뗌) */
@@ -727,11 +760,14 @@
   }
   function releaseEverything() {
     queue = []; // 보내던 글자(채팅 버튼 등)는 멈춤
+    stopPressing(); // 누르고 있던 천지인 키 (⌫ 반복 등)
     var v = viewer();
     if (!v) { saveStuck(Object.keys(held)); held = {}; return; } // 보낼 곳이 없음: 다음 원격 때 뗌
     releaseHeld(); // 이 자판(천지인·채팅 버튼)이 누른 키
     releaseMods(v); // 사이트 자판에서 켜 둔 Ctrl·Alt·Shift·윈도우 키
     try { v.releaseAll && v.releaseAll(); } catch (e) { } // 사이트 쪽: 누르고 있던 키·마우스 버튼까지
+    siteHeld = {};
+    setTimeout(persistHeld, 0);
   }
   function endAll() { rememberHeld(); autoStop(); releaseEverything(); } // 원격이 끝남: 오토 마우스도 멈춤
 
@@ -750,23 +786,35 @@
   // 새로 원격(조작)을 시작하면: 지난번에 끊겨 PC 에 눌린 채 남았을 수 있는 키를 먼저 뗌
   // (Ctrl·Alt·Shift·윈도우 키 + 기억해 둔 키. 연결이 자리 잡도록 1.5초·5초 뒤 두 번, 지금 누르고 있는 키는 건드리지 않음)
   var cleanFor = null;
+  /** 지난번에 끊겨 PC 에 눌린 채 남았을 수 있는 키를 뗌 (Ctrl·Alt·Shift·윈도우 키 + 기억해 둔 키, 지금 누르고 있는 키는 건드리지 않음) */
+  function sendCleanUps(v) {
+    var o = {};
+    [SAVE_KEY, HELD_NOW].forEach(function (name) { try { var x = JSON.parse(localStorage.getItem(name) || '{}'); Object.keys(x).forEach(function (k) { o[k] = 1; }); } catch (e) { } });
+    Object.keys(MODS).forEach(function (k) { o[k] = 1; });
+    Object.keys(o).forEach(function (k) {
+      if (held[k] || siteHeld[k] || (v.sticky && v.sticky.has && v.sticky.has(k))) return;
+      try { viewerSend(v, { t: 'key', k: k, down: false }); } catch (e) { }
+    });
+  }
+  // 새로 원격(조작)을 시작하면: 연결이 열린 걸 확인한 뒤(최대 30초) 먼저 남은 키를 뗌, 3초 뒤 한 번 더
   function cleanStart(v) {
     if (!v || !v.control || v === cleanFor) return;
     cleanFor = v;
-    [1500, 5000].forEach(function (ms, i) {
+    var tries = 0;
+    (function wait() {
+      if (viewer() !== v) return;
+      var ch = v.channel, open = ch ? ch.readyState === 'open' : tries >= 3; // 사이트 구조가 다르면(채널 정보 없음) 1.5초 뒤
+      if (!open) { if (tries++ < 60) setTimeout(wait, 500); return; } // 30초 안에 안 열리면 다음 원격 때
+      sendCleanUps(v);
       setTimeout(function () {
         if (viewer() !== v) return;
-        var o = {};
-        try { o = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch (e) { }
-        Object.keys(MODS).forEach(function (k) { o[k] = 1; });
-        Object.keys(o).forEach(function (k) {
-          if (held[k] || siteHeld[k] || (v.sticky && v.sticky.has && v.sticky.has(k))) return;
-          try { viewerSend(v, { t: 'key', k: k, down: false }); } catch (e) { }
-        });
-        if (i === 1) try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
-      }, ms);
-    });
+        sendCleanUps(v);
+        try { localStorage.removeItem(SAVE_KEY); } catch (e) { }
+        persistHeld.last = null; persistHeld(); // 지난 기록을 지금 눌린 키로 바꿈
+      }, 3000);
+    })();
   }
+
   window.__epReleaseKeys = endAll; // 앱이 화면을 닫기 직전에 부름
   // 끝내기: 사이트가 연결을 닫기 전에(누르는 순간) 먼저 키를 풂
   ['pointerdown', 'click'].forEach(function (t) {
