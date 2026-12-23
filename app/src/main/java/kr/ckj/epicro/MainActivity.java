@@ -1014,7 +1014,6 @@ public class MainActivity extends Activity {
                 .setMessage(END_WHAT[kind] + " 원격이 끝나요.\n눌려 있는 키를 모두 뗀 뒤 끝냅니다.")
                 .setPositiveButton("원격 끝내고 " + END_VERB[kind], (d, w) -> endRemoteThen(then))
                 .setNegativeButton("취소", null);
-        if (kind == END_BACK) b.setNeutralButton("앱 나가기 (원격 유지)", (d, w) -> moveTaskToBack(true));
         b.show();
     }
 
