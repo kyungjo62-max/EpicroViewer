@@ -265,9 +265,10 @@ public class Updater {
     }
 
     /**
-     * [업데이트]: 안드로이드 다운로드 관리자로 받음 (크롬으로 넘어가지 않고, 크롬의 "위험할 수 있는 파일" 확인도 없음).
-     * 다 받으면 시스템 "다운로드 완료" 알림을 눌러 사용자가 설치. 앱이 직접 설치하지는 않음 (설치 권한 없음).
-     * 다운로드 관리자를 못 쓰면(안드로이드 9 이하·꺼져 있음) 예전처럼 크롬으로
+     * [업데이트]: 안드로이드 다운로드로 받음 (크롬으로 넘어가지 않고, 크롬의 "위험할 수 있는 파일" 확인도 없음).
+     * 다 받으면 이 앱이 "받기 완료 · 눌러서 설치" 알림을 띄움 → 누르면 다운로드 목록(내 파일) → 파일을 눌러 설치.
+     * 이 앱은 설치 권한이 없어 설치 화면을 직접 열면 안드로이드가 말없이 닫음 → 설치 화면은 내 파일(설치 권한 있음)이 열게 함.
+     * 다운로드를 못 쓰면(안드로이드 9 이하·꺼져 있음) 크롬으로
      */
     private void startDownload(String url, int code) {
         try {
@@ -304,17 +305,73 @@ public class Updater {
             }
             android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url))
                     .setTitle("epicro 상태 " + shown(code))
-                    .setDescription("다 받으면 눌러서 설치")
+                    .setDescription("받는 중")
                     .setMimeType("application/vnd.android.package-archive")
-                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    // 받는 동안만 보임. 다 받으면 이 앱 알림으로 (안드로이드 완료 알림은 폰에 따라 눌러도 설치가 안 열림)
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE)
                     .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "epicro-" + shown(code) + ".apk");
             long id = dm.enqueue(r);
-            p.edit().putLong("upd_dl_id", id).putInt("upd_dl_code", code).apply();
-            toast("받는 중이에요. 다 받으면 알림창의 [epicro 상태 " + shown(code) + "]를 눌러 설치하세요"
-                    + (p.getBoolean("upd_dl_used", false) ? "" : "\n(처음 한 번은 [설정] → '이 출처 허용'을 켜면 바로 설치 화면으로 돌아와요)"));
-            p.edit().putBoolean("upd_dl_used", true).apply();
+            p.edit().putLong("upd_dl_id", id).putInt("upd_dl_code", code).putString("upd_dl_url", url).apply();
+            toast("받는 중이에요. 다 받으면 \"받기 완료 · 눌러서 설치\" 알림이 떠요");
             return true;
         } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
+    }
+
+    /** 다 받음 (UpdateDownloadReceiver, 작업 스레드): 이 앱이 시작한 다운로드면 알림. 실패면 크롬으로 받기 알림 */
+    static void downloadFinished(android.content.Context c, long id) {
+        android.content.SharedPreferences p = prefs(c);
+        if (id != p.getLong("upd_dl_id", -1)) return; // 다른 다운로드
+        int code = p.getInt("upd_dl_code", 0);
+        String url = p.getString("upd_dl_url", null);
+        android.app.DownloadManager dm = c.getSystemService(android.app.DownloadManager.class);
+        int st = -1;
+        if (dm != null) try (android.database.Cursor cu = dm.query(new android.app.DownloadManager.Query().setFilterById(id))) {
+            if (cu != null && cu.moveToFirst()) st = cu.getInt(cu.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
+        }
+        boolean ok = st == android.app.DownloadManager.STATUS_SUCCESSFUL;
+        if (!ok && st != android.app.DownloadManager.STATUS_FAILED) return; // 아직 받는 중 등
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_UPDATE) == null)
+            nm.createNotificationChannel(new android.app.NotificationChannel(CH_UPDATE, "앱 업데이트", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+        String name = "epicro-" + shown(code) + ".apk";
+        Intent open = new Intent(c, MainActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .setData(Uri.parse("epicro-update://" + id))
+                .putExtra(EXTRA_INSTALL, ok ? name : "").putExtra(EXTRA_URL, url);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, NID_UPDATE, open,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, CH_UPDATE) : new android.app.Notification.Builder(c);
+        b.setSmallIcon(ok ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_sys_warning)
+                .setContentTitle(ok ? "epicro 상태 " + shown(code) + " 받기 완료 · 눌러서 설치" : "업데이트 받기 실패 · 눌러서 크롬으로 받기")
+                .setContentText(ok ? "다운로드 목록에서 " + name + " 을 누르면 설치돼요" : "크롬으로 다시 받아요")
+                .setContentIntent(pi)
+                .setAutoCancel(true);
+        try { nm.notify(NID_UPDATE, b.build()); } catch (SecurityException ignored) { }
+    }
+
+    static final String EXTRA_INSTALL = "upd_install", EXTRA_URL = "upd_url";
+
+    /**
+     * "받기 완료" 알림을 누름 (MainActivity): 다운로드 목록(내 파일)을 열어 파일을 누르게 함.
+     * 목록을 못 열거나 받기가 실패했으면 크롬으로 받기
+     */
+    void openDownloaded(String name, String url) {
+        if (name != null && !name.isEmpty()) {
+            try {
+                act.startActivity(new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                android.content.SharedPreferences p = prefs(act);
+                toast(name + " 을 누르면 설치돼요" + (p.getBoolean("upd_files_used", false) ? "" : "\n(처음 한 번은 [설정] → '이 출처 허용'을 켜 주세요)"));
+                p.edit().putBoolean("upd_files_used", true).apply();
+                return;
+            } catch (Exception ignored) { } // 다운로드 목록 화면이 없는 폰 → 크롬으로
+        }
+        if (url == null) { toast("업데이트 창에서 [업데이트]를 다시 눌러 주세요"); return; }
+        try {
+            if (!trusted(new URL(url))) throw new Exception("허용되지 않은 주소");
+            act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+            toast("받기가 끝나면 알림(또는 다운로드)에서 파일을 눌러 설치하세요");
+        } catch (Exception e) { toast("업데이트를 열 수 없습니다: " + e.getMessage()); }
     }
 
     /** 업데이트는 GitHub 에서만 받음 (https, github.com / *.githubusercontent.com). 넘겨주기(리다이렉트) 뒤 주소도 확인 */

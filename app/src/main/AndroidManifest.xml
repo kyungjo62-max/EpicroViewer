@@ -53,6 +53,15 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
 
+        <!-- 업데이트 파일 받기 끝남: 안드로이드 다운로드만 보낼 수 있게 (보내는 쪽 권한) -->
+        <receiver
+            android:name=".UpdateDownloadReceiver"
+            android:exported="true"
+            android:permission="android.permission.SEND_DOWNLOAD_COMPLETED_INTENTS">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".BootReceiver"
             android:exported="false">
