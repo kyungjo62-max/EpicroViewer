@@ -41,7 +41,6 @@ public class Updater {
      * @param launch true = 앱을 새로 켬 → 항상 바로 확인. false = 돌아옴·켜둔 채 → 마지막으로 확인된 뒤 6시간 지났을 때만
      */
     void autoCheck(boolean launch) {
-        if (viaObtainium(act)) return;
         long last = act.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE).getLong("upd_checked", 0);
         if (!launch && System.currentTimeMillis() - last < AUTO_EVERY) return;
         check(false);
@@ -124,6 +123,7 @@ public class Updater {
                 } else {
                     cancelNotice(act);
                     if (manual) toast("최신 버전입니다 (" + shown(current) + ")");
+                    main.post(() -> askRemoveObtainium(false));
                 }
             } catch (Exception e) {
                 if (manual) toast("업데이트 확인 실패: " + e.getMessage());
@@ -137,10 +137,9 @@ public class Updater {
     static final String CH_UPDATE = "update_v1";
     static final int NID_UPDATE = 10;
 
-    /** 알림 서비스에서 (네트워크: 따로 스레드에서). Obtainium 이 맡고 있으면 안 함 */
+    /** 알림 서비스에서 (네트워크: 따로 스레드에서) */
     static void backgroundCheck(android.content.Context ctx) {
         android.content.Context c = ctx.getApplicationContext();
-        if (viaObtainium(c)) return;
         try {
             Latest l = fetch(c);
             if (l.code <= BuildConfig.VERSION_CODE || l.url == null) { cancelNotice(c); return; }
@@ -176,125 +175,41 @@ public class Updater {
         if (nm != null) nm.cancel(NID_UPDATE);
     }
 
-    // ── Obtainium (원하는 사람만): GitHub 릴리스를 지켜보다 알려 주고 설치까지 해 주는 무료 공개 앱 ──
-    static final String OBT_RELEASES = "https://api.github.com/repos/ImranR98/Obtainium/releases/latest";
-    static final String OBT_PAGE = "https://github.com/ImranR98/Obtainium/releases/latest";
+    // ── Obtainium: 이 앱에서는 더 쓰지 않음 (조용한 설치가 Play 프로텍트 확인에 막혀 업데이트가 안 깔림) ──
+    static final String[] OBT_PKGS = {"dev.imranr.obtainium", "dev.imranr.obtainium.fdroid"};
 
-    static final String[] OBT_PKGS = {"dev.imranr.obtainium", "dev.imranr.obtainium.fdroid"}; // 공식 Obtainium (GitHub 판 · F-Droid 판)
-
-    static boolean isObtainium(String pkg) {
-        if (pkg == null) return false;
-        for (String p : OBT_PKGS) if (p.equals(pkg)) return true;
-        return false;
-    }
-
-    /** 깔려 있는 공식 Obtainium 의 패키지 이름 (없으면 null). obtainium:// 링크를 받는 다른 앱은 무시 */
+    /** 깔려 있는 Obtainium 패키지 이름 (없으면 null) */
     static String obtainiumPkg(android.content.Context c) {
-        try {
-            for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(
-                    new Intent(Intent.ACTION_VIEW, Uri.parse("obtainium://add/x")), 0)) {
-                if (r.activityInfo != null && isObtainium(r.activityInfo.packageName)) return r.activityInfo.packageName;
-            }
-        } catch (Exception ignored) { }
+        for (String p : OBT_PKGS) {
+            try { c.getPackageManager().getPackageInfo(p, 0); return p; } catch (Exception ignored) { }
+        }
         return null;
     }
 
-    static boolean obtainiumInstalled(android.content.Context c) { return obtainiumPkg(c) != null; }
-
-    /** 이 앱을 마지막으로 설치(업데이트)한 앱 */
-    static String installer(android.content.Context c) {
-        try {
-            android.content.pm.PackageManager pm = c.getPackageManager();
-            if (Build.VERSION.SDK_INT >= 30) return pm.getInstallSourceInfo(c.getPackageName()).getInstallingPackageName();
-            return pm.getInstallerPackageName(c.getPackageName());
-        } catch (Exception e) { return null; }
-    }
-
-    /**
-     * Obtainium 이 업데이트를 맡고 있나 = 이 앱을 마지막으로 설치한 게 Obtainium.
-     * 그러면 앱 안의 업데이트 창·알림은 쉼 (Obtainium 에서 취소했거나 크롬으로 다시 깔면 저절로 다시 켜짐).
-     * [앱 안 알림도 받기]를 골랐으면 같이 받음
-     */
-    static boolean viaObtainium(android.content.Context c) {
-        return isObtainium(installer(c)) && !prefs(c).getBoolean("upd_inapp", false);
-    }
-
-    /** Obtainium 에 이 앱 등록 링크: 버전은 빌드 번호(= 릴리스 태그 숫자)로 맞춤 */
-    static Uri obtainiumLink() {
-        try {
-            JSONObject settings = new JSONObject()
-                    .put("installedVersionMatch", "code")      // Obtainium 최신판
-                    .put("useVersionCodeAsOSVersion", true);   // 예전 판
-            JSONObject app = new JSONObject()
-                    .put("id", BuildConfig.APPLICATION_ID)
-                    .put("url", "https://github.com/" + REPO)
-                    .put("author", REPO.substring(0, REPO.indexOf('/')))
-                    .put("name", "epicro 상태")
-                    .put("additionalSettings", settings.toString());
-            return Uri.parse("obtainium://app/" + java.net.URLEncoder.encode(app.toString(), "UTF-8").replace("+", "%20"));
-        } catch (Exception e) {
-            return Uri.parse("obtainium://add/https://github.com/" + REPO);
-        }
-    }
-
-    /** ⋮ 메뉴 [자동 업데이트 (Obtainium)] */
-    void showObtainium() {
+    /** 업데이트를 확인할 때 Obtainium 이 깔려 있으면 지우라는 창을 한 번만 → 앱 정보 화면([제거]) */
+    void askRemoveObtainium(boolean force) {
         if (act.isFinishing() || act.isDestroyed()) return;
+        android.content.SharedPreferences p = prefs(act);
+        if (!force && p.getBoolean("obt_rm_asked", false)) return;
         String pkg = obtainiumPkg(act);
-        boolean managed = isObtainium(installer(act)), both = prefs(act).getBoolean("upd_inapp", false);
-        AlertDialog.Builder b = new AlertDialog.Builder(act).setTitle("자동 업데이트 (Obtainium)");
-        if (pkg == null) {
-            b.setMessage("Obtainium(무료 공개 앱)을 깔면 새 버전이 나올 때 알려 주고, 눌러서 바로 설치할 수 있어요. 안드로이드 12 이상은 저절로 설치도 돼요.\n\n"
-                    + "원하는 사람만 쓰면 돼요. 안 깔아도 지금처럼 업데이트돼요.\n\n"
-                    + "① [Obtainium 받기] → 받은 파일을 눌러 설치\n② 이 메뉴를 다시 열고 [이 앱 추가]")
-                    .setPositiveButton("Obtainium 받기", (d, w) -> downloadObtainium())
-                    .setNegativeButton("닫기", null);
-        } else {
-            String state = !managed ? "켜짐 (Obtainium으로 한 번 업데이트되면 저절로 꺼짐)"
-                    : both ? "켜짐 (Obtainium과 같이 받음)" : "꺼짐 (Obtainium이 알려 줌)";
-            b.setMessage("Obtainium이 깔려 있어요.\n[이 앱 추가] → Obtainium의 '앱 가져오기' 창에서 [계속]을 누르면 끝이에요.\n\n"
-                    + "앱 안의 업데이트 창·알림: " + state)
-                    .setPositiveButton("이 앱 추가", (d, w) -> {
-                        try {
-                            act.startActivity(new Intent(Intent.ACTION_VIEW, obtainiumLink()).setPackage(pkg)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); // 공식 Obtainium 으로만, 따로 열림 (돌아오면 이 앱 그대로)
-                        } catch (Exception e) { toast("Obtainium을 열 수 없습니다"); }
-                    })
-                    .setNegativeButton("닫기", null);
-            if (managed) b.setNeutralButton(both ? "앱 안 알림 끄기" : "앱 안 알림도 받기", (d, w) -> {
-                prefs(act).edit().putBoolean("upd_inapp", !both).apply();
-                toast(both ? "앱 안의 업데이트 창·알림을 껐어요 (Obtainium이 알려 줌)" : "앱 안의 업데이트 창·알림도 받아요");
-            });
-        }
-        b.show();
-    }
-
-    /** Obtainium 받기: 이 폰에 맞는 APK 를 찾아 브라우저로 (못 찾으면 릴리스 페이지). 설치는 사용자가 */
-    private void downloadObtainium() {
-        toast("Obtainium 찾는 중…");
-        new Thread(() -> {
-            String url = OBT_PAGE;
-            try {
-                JSONArray assets = new JSONObject(new String(get(OBT_RELEASES), "UTF-8")).optJSONArray("assets");
-                java.util.Map<String, String> byName = new java.util.HashMap<>();
-                if (assets != null) for (int i = 0; i < assets.length(); i++) {
-                    JSONObject a = assets.getJSONObject(i);
-                    byName.put(a.optString("name"), a.optString("browser_download_url"));
-                }
-                String pick = null;
-                for (String abi : Build.SUPPORTED_ABIS) { pick = byName.get("app-" + abi + "-release.apk"); if (pick != null) break; }
-                if (pick == null) pick = byName.get("app-release.apk");
-                if (pick != null && trusted(new URL(pick))) url = pick;
-            } catch (Exception ignored) { }
-            final String u = url;
-            main.post(() -> {
-                try {
-                    act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE));
-                    toast(u.endsWith(".apk") ? "받기가 끝나면 파일을 눌러 설치하고, 이 메뉴에서 [이 앱 추가]를 누르세요"
-                            : "맞는 파일을 못 찾았어요. 페이지에서 app-arm64-v8a-release.apk 를 받으세요");
-                } catch (Exception e) { toast("브라우저를 열 수 없습니다"); }
-            });
-        }).start();
+        if (pkg == null && !force) return;
+        if (dialog != null && dialog.isShowing()) return; // 업데이트 창이 떠 있으면 다음에
+        p.edit().putBoolean("obt_rm_asked", true).remove("upd_obt").remove("upd_inapp").apply();
+        final String target = pkg != null ? pkg : OBT_PKGS[0];
+        dialog = new AlertDialog.Builder(act)
+                .setTitle("Obtainium을 지워 주세요")
+                .setMessage("이 앱의 업데이트는 이제 앱 안에서만 해요.\n\n"
+                        + "Obtainium은 Play 프로텍트 확인에 막혀 업데이트를 설치하지 못해서 이 앱에서 더 쓰지 않아요. "
+                        + "그대로 두면 Obtainium이 설치를 계속 시도해요.\n\n"
+                        + "[지우러 가기] → [제거]를 누르면 돼요.")
+                .setPositiveButton("지우러 가기", (d, w) -> {
+                    try {
+                        act.startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + target)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Exception e) { toast("설정 → 애플리케이션 → Obtainium 에서 지워 주세요"); }
+                })
+                .setNegativeButton("나중에", null)
+                .show();
     }
 
     /** 보이는 버전 (빌드 57 = 정식 v1). 속 비교는 빌드 번호로 */

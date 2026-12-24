@@ -16,11 +16,9 @@
         <package android:name="com.google.chromeremotedesktop" />
         <!-- 이름이 바뀌기 전의 예전 앱이 남아 있는지 (있으면 지우도록 안내) -->
         <package android:name="kr.ckj.epicro" />
-        <!-- Obtainium(자동 업데이트 앱)이 깔려 있는지: obtainium:// 링크를 받는 앱 -->
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="obtainium" />
-        </intent>
+        <!-- Obtainium 이 깔려 있으면 지우라고 한 번 안내 (이 앱은 더 쓰지 않음) -->
+        <package android:name="dev.imranr.obtainium" />
+        <package android:name="dev.imranr.obtainium.fdroid" />
     </queries>
 
     <application
