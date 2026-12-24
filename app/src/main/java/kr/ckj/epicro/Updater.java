@@ -303,7 +303,7 @@ public class Updater {
                 }
                 boolean running = st == android.app.DownloadManager.STATUS_PENDING || st == android.app.DownloadManager.STATUS_RUNNING
                         || st == android.app.DownloadManager.STATUS_PAUSED;
-                if (running && p.getInt("upd_dl_code", 0) == code) { toast("이미 받는 중이에요. 다 받으면 알림을 눌러 설치하세요"); return true; }
+                if (running && p.getInt("upd_dl_code", 0) == code) { toast("이미 받는 중이에요"); return true; }
                 // 같은 버전을 이미 다 받아 둠 (받기 완료 알림을 안 누르고 앱을 다시 켠 경우 등): 다시 받지 않고 바로 다운로드 목록
                 if (st == android.app.DownloadManager.STATUS_SUCCESSFUL && p.getInt("upd_dl_code", 0) == code && fileThere(dm, prev)) {
                     openDownloaded("epicro-" + shown(code) + ".apk", url);
