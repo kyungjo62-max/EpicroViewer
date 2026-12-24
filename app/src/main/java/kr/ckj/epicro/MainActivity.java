@@ -29,7 +29,7 @@ import android.widget.Toast;
 /**
  * epicro 상태 조회 앱.
  * - 원격 꺼짐: 백그라운드에서 멈춤 → 돌아오면 즉시 새로고침
- * - 원격 켜짐('끝내기' 버튼 보임): 백그라운드에서도 연결 유지, 30분 지나면 원격을 끝내고 알림 (누르면 다시 원격)
+ * - 원격 켜짐('끝내기' 버튼 보임): 백그라운드에서도 연결 유지, 30분(모바일 데이터면 10분) 지나면 원격을 끝내고 알림 (누르면 다시 원격)
  * - 원격 중에는 자동 새로고침 안 함 (원격 끊김 방지)
  */
 public class MainActivity extends Activity {
@@ -40,6 +40,8 @@ public class MainActivity extends Activity {
     private static final String KEY_JOIN = "join_url";
     private static final long REMOTE_POLL_MS = 15_000L;       // 원격 상태 예비 확인 주기 (평소엔 cji.js 의 __ep:rs 신호로 바로 확인)
     private static final long BG_END_MS = 30 * 60_000L;       // 원격 켜진 채 백그라운드 30분 → 원격 끝냄 + 알림
+    // 모바일 데이터(돈 드는 망)면 10분: 안 보는 동안에도 PC 가 저화질 영상을 계속 보냄 (사이트 기준 최대 시간당 약 0.7GB)
+    private static final long BG_END_CELL_MS = 10 * 60_000L;
     private static final int ALERT_NOTI_ID = 2;
 
     /**
@@ -73,7 +75,7 @@ public class MainActivity extends Activity {
     private ConnectivityManager.NetworkCallback qualityNetCb;
     // 와이파이가 잠깐 끊겼다 붙는 것(몇 초)에는 화질을 안 바꿈: 모바일·와이파이 둘 다 5초 그대로일 때 적용
     private static final long CELL_STABLE_MS = 5_000L, WIFI_STABLE_MS = 5_000L;
-    private final Runnable applyNet = () -> { if (onCell != pendingCell) { onCell = pendingCell; pushQualityState(); } };
+    private final Runnable applyNet = () -> { if (onCell != pendingCell) { onCell = pendingCell; pushQualityState(); scheduleBgEnd(); } };
 
     private void pushQualityState() {
         if (web == null) return;
@@ -203,10 +205,19 @@ public class MainActivity extends Activity {
     };
 
     private final Runnable bgAlert = () -> {
-        if (inBackground && remoteOn) endRemoteIdle();
+        if (inBackground && remoteOn) { endedOnCell = onCell; endRemoteIdle(); }
     };
+    private boolean endedOnCell = false; // 끝낸 까닭 (알림 문구): 모바일 데이터 10분 / 30분
 
-    /** 원격 켠 채 백그라운드 30분: 키를 모두 풀고 원격을 정상 종료 → 웹 화면 멈춤 → [다시 원격] 알림 */
+    /** 백그라운드 원격 자동 종료 시각을 지금 망에 맞춰 다시 잡음 (와이파이 30분, 모바일 데이터 10분. 나간 때부터 셈) */
+    private void scheduleBgEnd() {
+        handler.removeCallbacks(bgAlert);
+        if (!inBackground || !remoteOn || bgSince == 0) return;
+        long left = bgSince + (onCell ? BG_END_CELL_MS : BG_END_MS) - SystemClock.elapsedRealtime();
+        handler.postDelayed(bgAlert, Math.max(0, left));
+    }
+
+    /** 원격 켠 채 백그라운드 30분(모바일 데이터 10분): 키를 모두 풀고 원격을 정상 종료 → 웹 화면 멈춤 → [다시 원격] 알림 */
     private void endRemoteIdle() {
         if (web == null) return;
         final boolean[] done = {false};
@@ -1115,8 +1126,7 @@ public class MainActivity extends Activity {
         KeepAliveService.start(this);
         lastMacroState = null;
         handler.postDelayed(this::updateMacroNotification, 500);
-        handler.removeCallbacks(bgAlert);
-        handler.postDelayed(bgAlert, BG_END_MS);
+        scheduleBgEnd();
     }
 
     /** 원격 꺼짐: 웹 화면 멈춤 (배터리 절약) */
@@ -1161,7 +1171,8 @@ public class MainActivity extends Activity {
                 ? new Notification.Builder(this, KeepAliveService.CH_ALERT) : new Notification.Builder(this);
         Notification n = b.setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentTitle(pane + "원격을 끝냈습니다")
-                .setContentText(key != null ? "백그라운드 30분이 지나 끝냈습니다. 누르면 다시 원격합니다." : "백그라운드 30분이 지나 끝냈습니다.")
+                .setContentText((endedOnCell ? "모바일 데이터에서 백그라운드 10분이 지나 끝냈습니다." : "백그라운드 30분이 지나 끝냈습니다.")
+                        + (key != null ? " 누르면 다시 원격합니다." : ""))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .setVisibility(Notification.VISIBILITY_SECRET)
