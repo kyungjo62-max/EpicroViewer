@@ -320,9 +320,52 @@ public class Updater {
                     .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "epicro-" + shown(code) + ".apk");
             long id = dm.enqueue(r);
             p.edit().putLong("upd_dl_id", id).putInt("upd_dl_code", code).putString("upd_dl_url", url).apply();
-            toast("받는 중이에요. 다 받으면 \"받기 완료 · 눌러서 설치\" 알림이 떠요");
+            toast("받는 중이에요…");
+            watchDownload(id, code, url);
             return true;
         } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
+    }
+
+    /** 지금 앱이 지켜보는 다운로드 (받기 완료 알림은 이 앱이 안 보일 때만) */
+    static volatile long pollingId = -1;
+
+    private static int status(android.app.DownloadManager dm, long id) {
+        try (android.database.Cursor cu = dm.query(new android.app.DownloadManager.Query().setFilterById(id))) {
+            if (cu != null && cu.moveToFirst()) return cu.getInt(cu.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
+        } catch (Exception ignored) { }
+        return -1;
+    }
+
+    /**
+     * 받는 동안 1초마다 확인 (다 받았다는 신호를 기다리지 않음). 다 받았을 때 앱을 보고 있으면 바로 다운로드 목록(내 파일),
+     * 나가 있으면 "받기 완료" 알림. 2분 넘게 걸리면 알림(받는 쪽)에 맡김
+     */
+    private void watchDownload(long id, int code, String url) {
+        android.app.DownloadManager dm = act.getSystemService(android.app.DownloadManager.class);
+        if (dm == null) return;
+        pollingId = id;
+        final long until = android.os.SystemClock.elapsedRealtime() + 120_000L;
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (pollingId != id) return; // 새로 받기 시작함
+                int st = status(dm, id);
+                boolean ok = st == android.app.DownloadManager.STATUS_SUCCESSFUL;
+                if (ok || st == android.app.DownloadManager.STATUS_FAILED) {
+                    pollingId = -1;
+                    if (MainActivity.visible && !act.isFinishing() && !act.isDestroyed()) {
+                        prefs(act).edit().putLong("upd_dl_handled", id).apply();
+                        cancelNotice(act); // 신호가 먼저 와서 알림이 떴으면 지움
+                        openDownloaded(ok ? "epicro-" + shown(code) + ".apk" : "", url);
+                    } else {
+                        android.content.Context app = act.getApplicationContext();
+                        new Thread(() -> downloadFinished(app, id)).start();
+                    }
+                    return;
+                }
+                if (st < 0 || android.os.SystemClock.elapsedRealtime() > until) { pollingId = -1; return; }
+                main.postDelayed(this, 1000);
+            }
+        }, 800);
     }
 
     /** 받아 둔 파일이 아직 있는지 (사용자가 지웠을 수 있음) */
@@ -340,6 +383,8 @@ public class Updater {
     static void downloadFinished(android.content.Context c, long id) {
         android.content.SharedPreferences p = prefs(c);
         if (id != p.getLong("upd_dl_id", -1)) return; // 다른 다운로드
+        if (id == p.getLong("upd_dl_handled", -1)) return; // 이미 다운로드 목록을 열었거나 알림을 띄움
+        if (MainActivity.visible && pollingId == id) return; // 앱을 보는 중: 지켜보던 쪽이 바로 다운로드 목록을 엶
         int code = p.getInt("upd_dl_code", 0);
         String url = p.getString("upd_dl_url", null);
         android.app.DownloadManager dm = c.getSystemService(android.app.DownloadManager.class);
@@ -366,7 +411,7 @@ public class Updater {
                 .setContentText(ok ? "다운로드 목록에서 " + name + " 를 누르면 설치돼요" : "크롬으로 다시 받아요")
                 .setContentIntent(pi)
                 .setAutoCancel(true);
-        try { nm.notify(NID_UPDATE, b.build()); } catch (SecurityException ignored) { }
+        try { nm.notify(NID_UPDATE, b.build()); p.edit().putLong("upd_dl_handled", id).apply(); } catch (SecurityException ignored) { }
     }
 
     static final String EXTRA_INSTALL = "upd_install", EXTRA_URL = "upd_url", EXTRA_ASK = "upd_ask";
