@@ -310,7 +310,9 @@ public class Updater {
                     .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "epicro-" + shown(code) + ".apk");
             long id = dm.enqueue(r);
             p.edit().putLong("upd_dl_id", id).putInt("upd_dl_code", code).apply();
-            toast("받는 중이에요. 다 받으면 알림창의 [epicro 상태 " + shown(code) + "]를 눌러 설치하세요");
+            toast("받는 중이에요. 다 받으면 알림창의 [epicro 상태 " + shown(code) + "]를 눌러 설치하세요"
+                    + (p.getBoolean("upd_dl_used", false) ? "" : "\n(처음 한 번은 [설정] → '이 출처 허용'을 켠 뒤 뒤로 가면 설치돼요)"));
+            p.edit().putBoolean("upd_dl_used", true).apply();
             return true;
         } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
     }
