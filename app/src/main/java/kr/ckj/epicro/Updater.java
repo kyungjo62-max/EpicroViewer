@@ -326,6 +326,22 @@ public class Updater {
         } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
     }
 
+    /**
+     * 업데이트 설치가 끝났으면(지금 버전 ≥ 받은 버전) 받아 둔 APK 를 지움 (다운로드 폴더에 남지 않게).
+     * 앱이 업데이트되면(BootReceiver) + 앱을 켤 때. 아직 설치 안 했으면(받은 버전이 더 새것) 그대로 둠
+     */
+    static void cleanupInstalled(android.content.Context c) {
+        android.content.SharedPreferences p = prefs(c);
+        long id = p.getLong("upd_dl_id", -1);
+        if (id < 0 || BuildConfig.VERSION_CODE < p.getInt("upd_dl_code", Integer.MAX_VALUE)) return;
+        try {
+            android.app.DownloadManager dm = c.getSystemService(android.app.DownloadManager.class);
+            if (dm != null) dm.remove(id); // 파일과 다운로드 기록 모두 지움
+        } catch (Exception ignored) { }
+        p.edit().remove("upd_dl_id").remove("upd_dl_code").remove("upd_dl_url").remove("upd_dl_handled").apply();
+        cancelNotice(c); // "받기 완료" 알림이 남아 있으면
+    }
+
     /** 지금 앱이 지켜보는 다운로드 (받기 완료 알림은 이 앱이 안 보일 때만) */
     static volatile long pollingId = -1;
 

@@ -248,6 +248,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setTitle("epicro 상태");
         updater = new Updater(this);
+        Updater.cleanupInstalled(this); // 업데이트로 깔렸으면 받아 둔 APK 지움 (업데이트 신호를 놓쳤을 때를 대비해 켤 때도)
         current = new java.lang.ref.WeakReference<>(this);
         new Thread(() -> SecureStore.get(getSharedPreferences(PREFS, MODE_PRIVATE), KEY_JOIN)).start(); // 예전 평문 키 링크를 암호화로 옮김
         KeepAliveService.createChannels(this);
