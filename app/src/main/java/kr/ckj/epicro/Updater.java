@@ -304,8 +304,8 @@ public class Updater {
                 dm.remove(prev); // 지난번에 받은 파일·기록 지움 (다운로드 폴더에 쌓이지 않게)
             }
             android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url))
-                    .setTitle("epicro 상태 " + shown(code))
-                    .setDescription("받는 중")
+                    .setTitle("epicro-" + shown(code) + ".apk") // 다운로드 목록에 이 이름으로 보임 (알림 안내와 같게)
+                    .setDescription("epicro 상태 업데이트 받는 중")
                     .setMimeType("application/vnd.android.package-archive")
                     // 받는 동안만 보임. 다 받으면 이 앱 알림으로 (안드로이드 완료 알림은 폰에 따라 눌러도 설치가 안 열림)
                     .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE)
