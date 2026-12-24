@@ -102,6 +102,7 @@ public class KeepAliveService extends Service {
                 .setContentText(text)
                 .setContentIntent(openApp(this))
                 .setOngoing(true)
+                .setDeleteIntent(action(ACT_END, 14)) // 안드로이드 14+ 는 이 알림도 밀어서 지울 수 있음 → 지우면 [원격 끝내기]와 같음
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_SECRET);
         if (known && war3) {

@@ -41,7 +41,6 @@ public class Updater {
      * @param launch true = 앱을 새로 켬 → 항상 바로 확인. false = 돌아옴·켜둔 채 → 마지막으로 확인된 뒤 6시간 지났을 때만
      */
     void autoCheck(boolean launch) {
-        if (viaObtainium(act)) return;
         long last = act.getSharedPreferences("epicro", android.content.Context.MODE_PRIVATE).getLong("upd_checked", 0);
         if (!launch && System.currentTimeMillis() - last < AUTO_EVERY) return;
         check(false);
@@ -119,6 +118,7 @@ public class Updater {
                 Latest l = fetch(act);
                 int current = BuildConfig.VERSION_CODE;
                 if (l.code > current && l.url != null) {
+                    if (!manual && holdForObtainium(act, l.code)) return; // Obtainium 이 설치할 차례 (6시간까지)
                     final CharSequence what = changes(l.notes);
                     main.post(() -> askUpdate(l.code, current, l.url, what));
                 } else {
@@ -140,10 +140,10 @@ public class Updater {
     /** 알림 서비스에서 (네트워크: 따로 스레드에서). Obtainium 이 맡고 있으면 안 함 */
     static void backgroundCheck(android.content.Context ctx) {
         android.content.Context c = ctx.getApplicationContext();
-        if (viaObtainium(c)) return;
         try {
             Latest l = fetch(c);
             if (l.code <= BuildConfig.VERSION_CODE || l.url == null) { cancelNotice(c); return; }
+            if (holdForObtainium(c, l.code)) return; // Obtainium 이 설치할 차례 (6시간까지)
             if (prefs(c).getInt("upd_noti_code", 0) == l.code) return; // 이 버전은 이미 알림(또는 업데이트 창)으로 알렸음
             notice(c, l.code, l.url, changes(l.notes));
         } catch (Exception ignored) { }
@@ -156,15 +156,20 @@ public class Updater {
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_UPDATE) == null) {
             nm.createNotificationChannel(new android.app.NotificationChannel(CH_UPDATE, "앱 업데이트", android.app.NotificationManager.IMPORTANCE_DEFAULT));
         }
-        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, NID_UPDATE,
-                new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        String obt = obtainiumRoute(c);
+        Intent open = obt != null ? obtainiumOpen(c, obt) : null;
+        if (open == null) open = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, NID_UPDATE, open,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        boolean viaObt = obt != null && open.getData() == null;
         String body = what.toString().trim();
         android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, CH_UPDATE) : new android.app.Notification.Builder(c);
         b.setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("새 버전 " + shown(code) + " · 눌러서 받기")
-                .setContentText("받기가 끝나면 파일을 눌러 설치하세요")
-                .setStyle(new android.app.Notification.BigTextStyle().bigText(body + "\n\n눌러서 받고, 받기가 끝나면 파일을 눌러 설치하세요"))
+                .setContentTitle("새 버전 " + shown(code) + (viaObt ? " · Obtainium으로 업데이트" : " · 눌러서 받기"))
+                .setContentText(viaObt ? "눌러서 Obtainium에서 [업데이트] (한 번 하면 다음부터 저절로)" : "받기가 끝나면 파일을 눌러 설치하세요")
+                .setStyle(new android.app.Notification.BigTextStyle().bigText(body + (viaObt
+                        ? "\n\n눌러서 Obtainium에서 [업데이트]를 누르세요. 한 번 하면 다음부터는 저절로 설치돼요"
+                        : "\n\n눌러서 받고, 받기가 끝나면 파일을 눌러 설치하세요")))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true);
@@ -200,6 +205,33 @@ public class Updater {
     }
 
     static boolean obtainiumInstalled(android.content.Context c) { return obtainiumPkg(c) != null; }
+
+    /**
+     * 업데이트를 Obtainium 으로 받을지: 공식 Obtainium 이 깔려 있고 [이 앱 추가]를 누른 적이 있으면 그 패키지 이름.
+     * (크롬으로 받으면 기록상 설치한 앱이 크롬이 되어 Obtainium 이 저절로 설치하지 못함 → Obtainium 에서 한 번 설치하게)
+     */
+    static String obtainiumRoute(android.content.Context c) {
+        return prefs(c).getBoolean("upd_obt", false) || isObtainium(installer(c)) ? obtainiumPkg(c) : null;
+    }
+
+    static final long OBT_GRACE = 6 * 3600_000L;
+    /**
+     * Obtainium 이 맡고 있으면 새 버전은 Obtainium 이 설치하게 기다림. 그런데 새 버전을 처음 본 지 6시간이 지나도록
+     * 설치가 안 됐으면(조용한 설치가 Play 프로텍트 확인 등에 막힘) 앱도 알림 → [Obtainium으로 업데이트]
+     */
+    static boolean holdForObtainium(android.content.Context c, int latest) {
+        if (!viaObtainium(c)) return false;
+        android.content.SharedPreferences p = prefs(c);
+        long now = System.currentTimeMillis();
+        if (p.getInt("upd_first_code", 0) != latest) { p.edit().putInt("upd_first_code", latest).putLong("upd_first_at", now).apply(); return true; }
+        return now - p.getLong("upd_first_at", now) < OBT_GRACE;
+    }
+
+    /** Obtainium 을 열어 줌 (이 앱 줄에서 [업데이트]) */
+    static Intent obtainiumOpen(android.content.Context c, String pkg) {
+        Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
+        return i == null ? null : i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
 
     /** 이 앱을 마지막으로 설치(업데이트)한 앱 */
     static String installer(android.content.Context c) {
@@ -251,13 +283,14 @@ public class Updater {
                     .setNegativeButton("닫기", null);
         } else {
             String state = !managed ? "켜짐 (Obtainium으로 한 번 업데이트되면 저절로 꺼짐)"
-                    : both ? "켜짐 (Obtainium과 같이 받음)" : "꺼짐 (Obtainium이 알려 줌)";
+                    : both ? "켜짐 (Obtainium과 같이 받음)" : "쉼 (Obtainium이 설치, 6시간 넘게 안 되면 앱도 알림)";
             b.setMessage("Obtainium이 깔려 있어요.\n[이 앱 추가] → Obtainium의 '앱 가져오기' 창에서 [계속]을 누르면 끝이에요.\n\n"
                     + "앱 안의 업데이트 창·알림: " + state)
                     .setPositiveButton("이 앱 추가", (d, w) -> {
                         try {
                             act.startActivity(new Intent(Intent.ACTION_VIEW, obtainiumLink()).setPackage(pkg)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); // 공식 Obtainium 으로만, 따로 열림 (돌아오면 이 앱 그대로)
+                            prefs(act).edit().putBoolean("upd_obt", true).apply(); // 다음 업데이트부터 [업데이트]가 Obtainium 을 엶
                         } catch (Exception e) { toast("Obtainium을 열 수 없습니다"); }
                     })
                     .setNegativeButton("닫기", null);
@@ -341,12 +374,24 @@ public class Updater {
         prefs(act).edit().putInt("upd_noti_code", latest).apply(); // 창으로 알렸으니 같은 버전 알림은 안 띄움
         android.text.SpannableStringBuilder msg = new android.text.SpannableStringBuilder(shown(current) + " → " + shown(latest));
         if (what.length() > 0) msg.append("\n\n").append(what);
-        dialog = new AlertDialog.Builder(act)
+        String obt = obtainiumRoute(act);
+        if (obt != null) msg.append(isObtainium(installer(act))
+                ? "\n\nObtainium이 저절로 설치하지 못했어요 (Play 프로텍트 확인이 필요할 수 있어요). Obtainium에서 [업데이트]를 눌러 주세요."
+                : "\n\nObtainium에서 한 번 업데이트하면 다음부터는 저절로 설치돼요.");
+        AlertDialog.Builder b = new AlertDialog.Builder(act)
                 .setTitle("새 버전 · 바뀐 점")
                 .setMessage(msg)
-                .setPositiveButton("업데이트", (d, w) -> startDownload(url))
-                .setNegativeButton("나중에", null)
-                .show();
+                .setNegativeButton("나중에", null);
+        if (obt == null) b.setPositiveButton("업데이트", (d, w) -> startDownload(url));
+        else {
+            b.setPositiveButton("Obtainium으로 업데이트", (d, w) -> {
+                Intent i = obtainiumOpen(act, obt);
+                if (i == null) { startDownload(url); return; }
+                try { act.startActivity(i); toast("Obtainium에서 epicro 상태의 [업데이트]를 누르세요"); } catch (Exception e) { startDownload(url); }
+            });
+            b.setNeutralButton("크롬으로 받기", (d, w) -> startDownload(url));
+        }
+        dialog = b.show();
     }
 
     /** [업데이트]: 앱이 직접 설치하지 않고 크롬(기본 브라우저)으로 APK 를 받게 함 → 받은 파일을 눌러 사용자가 설치 */
