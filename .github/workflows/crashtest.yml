@@ -72,6 +72,10 @@ jobs:
             B=$(adb shell cat /sdcard/ui4.xml 2>/dev/null | grep -o 'text="Allow from this source"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 5; echo "===== AFTER ALLOW ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell uiautomator dump /sdcard/ui5.xml >/dev/null; adb shell cat /sdcard/ui5.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -8; adb exec-out screencap -p > dlok.png; fi
             for f in dllist dltap dlok; do if [ -f $f.png ]; then echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; fi; done
             adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es upddl_url https://github.com/kyungjo62-max/EpicroViewer/releases/download/v71/epicro.apk --ei upddl_code 71; sleep 6
+            echo "===== SECOND PRESS ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell ls -l /sdcard/Download/ || true
+            adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez upd_ask true; sleep 6; echo "===== ASK FROM NOTI ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell uiautomator dump /sdcard/ui6.xml >/dev/null; adb shell cat /sdcard/ui6.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -6; adb shell input keyevent 4; sleep 1
             echo "===== OLD APP NOTI ====="; adb shell dumpsys notification --noredact | grep -A30 "id=9 " | grep -E "android.title|android.text" | head -3 || true
             adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez old_preview true; sleep 3
             adb exec-out screencap -p > old.png || true
@@ -83,7 +87,7 @@ jobs:
             echo "===== obtrm BEGIN ====="; base64 -w 1500 obtrm.png | sed "s/^/B64obtrm:/"; echo "===== obtrm END ====="
             echo "===== TASKS ====="; adb shell dumpsys activity activities | grep -E "Task id|topResumedActivity|\* Hist" | head -12 || true
             adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez updnoti_preview true; sleep 4
-            echo "===== UPDATE NOTI ====="; adb shell dumpsys notification --noredact | grep -A40 "id=10 " | grep -E "android.title|android.text|android.bigText|contentIntent" | head -5 || true
+            echo "===== UPDATE NOTI ====="; adb shell dumpsys notification --noredact | grep -B2 -A40 "id=10 " | grep -E "android.title|android.text|android.bigText|contentIntent" | head -5 || true
             adb logcat -d | grep -E "SELFTEST releases" | head -6 || true
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null; B=$(adb shell cat /sdcard/ui.xml | grep -o 'text="Wait"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; fi
             adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ei endremote_preview 1; sleep 5

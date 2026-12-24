@@ -148,22 +148,25 @@ public class Updater {
         } catch (Exception ignored) { }
     }
 
-    /** "새 버전 vN" 알림 → 누르면 브라우저로 APK 받기 */
+    /** "새 버전 vN" 알림 → 누르면 앱의 업데이트 창 (바뀐 점 보고 [업데이트] → 앱이 받음. 업데이트 창과 같은 길) */
     static void notice(android.content.Context c, int code, String url, CharSequence what) {
         android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_UPDATE) == null) {
             nm.createNotificationChannel(new android.app.NotificationChannel(CH_UPDATE, "앱 업데이트", android.app.NotificationManager.IMPORTANCE_DEFAULT));
         }
-        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, NID_UPDATE,
-                new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        Intent ask = new Intent(c, MainActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .setData(Uri.parse("epicro-update://ask/" + code))
+                .putExtra(EXTRA_ASK, true);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, NID_UPDATE, ask,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
         String body = what.toString().trim();
         android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, CH_UPDATE) : new android.app.Notification.Builder(c);
         b.setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("새 버전 " + shown(code) + " · 눌러서 받기")
-                .setContentText("받기가 끝나면 파일을 눌러 설치하세요")
-                .setStyle(new android.app.Notification.BigTextStyle().bigText(body + "\n\n눌러서 받고, 받기가 끝나면 파일을 눌러 설치하세요"))
+                .setContentTitle("새 버전 " + shown(code) + " · 눌러서 업데이트")
+                .setContentText("바뀐 점을 보고 [업데이트]를 누르세요")
+                .setStyle(new android.app.Notification.BigTextStyle().bigText(body + "\n\n눌러서 바뀐 점을 보고 [업데이트]를 누르세요"))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true);
@@ -301,6 +304,11 @@ public class Updater {
                 boolean running = st == android.app.DownloadManager.STATUS_PENDING || st == android.app.DownloadManager.STATUS_RUNNING
                         || st == android.app.DownloadManager.STATUS_PAUSED;
                 if (running && p.getInt("upd_dl_code", 0) == code) { toast("이미 받는 중이에요. 다 받으면 알림을 눌러 설치하세요"); return true; }
+                // 같은 버전을 이미 다 받아 둠 (받기 완료 알림을 안 누르고 앱을 다시 켠 경우 등): 다시 받지 않고 바로 다운로드 목록
+                if (st == android.app.DownloadManager.STATUS_SUCCESSFUL && p.getInt("upd_dl_code", 0) == code && fileThere(dm, prev)) {
+                    openDownloaded("epicro-" + shown(code) + ".apk", url);
+                    return true;
+                }
                 dm.remove(prev); // 지난번에 받은 파일·기록 지움 (다운로드 폴더에 쌓이지 않게)
             }
             android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url))
@@ -315,6 +323,17 @@ public class Updater {
             toast("받는 중이에요. 다 받으면 \"받기 완료 · 눌러서 설치\" 알림이 떠요");
             return true;
         } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
+    }
+
+    /** 받아 둔 파일이 아직 있는지 (사용자가 지웠을 수 있음) */
+    private boolean fileThere(android.app.DownloadManager dm, long id) {
+        try {
+            Uri u = dm.getUriForDownloadedFile(id);
+            if (u == null) return false;
+            try (android.os.ParcelFileDescriptor fd = act.getContentResolver().openFileDescriptor(u, "r")) {
+                return fd != null && fd.getStatSize() > 0;
+            }
+        } catch (Exception e) { return false; }
     }
 
     /** 다 받음 (UpdateDownloadReceiver, 작업 스레드): 이 앱이 시작한 다운로드면 알림. 실패면 크롬으로 받기 알림 */
@@ -344,13 +363,13 @@ public class Updater {
         android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, CH_UPDATE) : new android.app.Notification.Builder(c);
         b.setSmallIcon(ok ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_sys_warning)
                 .setContentTitle(ok ? "epicro 상태 " + shown(code) + " 받기 완료 · 눌러서 설치" : "업데이트 받기 실패 · 눌러서 크롬으로 받기")
-                .setContentText(ok ? "다운로드 목록에서 " + name + " 을 누르면 설치돼요" : "크롬으로 다시 받아요")
+                .setContentText(ok ? "다운로드 목록에서 " + name + " 를 누르면 설치돼요" : "크롬으로 다시 받아요")
                 .setContentIntent(pi)
                 .setAutoCancel(true);
         try { nm.notify(NID_UPDATE, b.build()); } catch (SecurityException ignored) { }
     }
 
-    static final String EXTRA_INSTALL = "upd_install", EXTRA_URL = "upd_url";
+    static final String EXTRA_INSTALL = "upd_install", EXTRA_URL = "upd_url", EXTRA_ASK = "upd_ask";
 
     /**
      * "받기 완료" 알림을 누름 (MainActivity): 다운로드 목록(내 파일)을 열어 파일을 누르게 함.
@@ -361,7 +380,7 @@ public class Updater {
             try {
                 act.startActivity(new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 android.content.SharedPreferences p = prefs(act);
-                toast(name + " 을 누르면 설치돼요" + (p.getBoolean("upd_files_used", false) ? "" : "\n(처음 한 번은 [설정] → '이 출처 허용'을 켜 주세요)"));
+                toast(name + " 를 누르면 설치돼요" + (p.getBoolean("upd_files_used", false) ? "" : "\n(처음 한 번은 [설정] → '이 출처 허용'을 켜 주세요)"));
                 p.edit().putBoolean("upd_files_used", true).apply();
                 return;
             } catch (Exception ignored) { } // 다운로드 목록 화면이 없는 폰 → 크롬으로

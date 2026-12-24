@@ -667,6 +667,8 @@ public class MainActivity extends Activity {
             android.content.Context app = getApplicationContext();
             new Thread(() -> { try { Updater.fetch(app); Updater.fetch(app); } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST releases fail " + e); } }).start();
         }
+        // "새 버전" 알림 → 업데이트 창 (확인 중이면 그 확인이 창을 띄움)
+        if (i.getBooleanExtra(Updater.EXTRA_ASK, false) && updater != null) { i.removeExtra(Updater.EXTRA_ASK); updater.check(true); }
         // 업데이트 "받기 완료 · 눌러서 설치" 알림 → 다운로드 목록 (실패면 크롬)
         if (i.hasExtra(Updater.EXTRA_INSTALL) && updater != null) {
             String name = i.getStringExtra(Updater.EXTRA_INSTALL), u = i.getStringExtra(Updater.EXTRA_URL);
