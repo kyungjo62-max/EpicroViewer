@@ -127,6 +127,9 @@ public class KeepAliveService extends Service {
             MainActivity.remoteCommand(ACT_BOSS.equals(act) ? "boss" : ACT_BELT.equals(act) ? "belt" : "end");
         }
         if (ACT_STATE.equals(act) && !running) { stopSelf(); return START_NOT_STICKY; } // 이미 끝난 원격
+        // 원격 끝내기·알림 지움: 알림을 다시 띄우지 않음 (원격이 꺼지면 앱이 이 서비스를 끔).
+        // 앱 화면이 이미 없으면 원격도 없으니 바로 끝냄
+        if (ACT_END.equals(act)) { if (!running || !MainActivity.hasScreen()) stopSelf(); return START_NOT_STICKY; }
         Notification n = build();
         try {
             if (Build.VERSION.SDK_INT >= 34) {

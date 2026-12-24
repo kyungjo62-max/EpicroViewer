@@ -151,17 +151,24 @@ public class MainActivity extends Activity {
             + "if(!v||!v.control)return null;var m=v.macro||{};"
             + "return JSON.stringify({k:v.key||'',b:!!m.boss,l:!!m.belt,w:m.war3!==false});})()";
 
+    /** 원격 화면(웹)이 살아 있는지 (서비스가 원격 끝내기를 받았을 때 확인) */
+    static boolean hasScreen() { MainActivity a = current.get(); return a != null && a.web != null; }
+
     /** 알림 버튼 → 원격 화면에 명령 (보스·벨트 시작/중지, 원격 끝내기) */
     static void remoteCommand(String cmd) {
         MainActivity a = current.get();
         if (a == null || a.web == null) return;
         a.handler.post(() -> {
             if (a.web == null) return;
-            String js = "end".equals(cmd)
-                    ? "(function(){var b=document.querySelector('.viewer .viewer-close');if(b)b.click();})()"
-                    : "(function(){var v=typeof remoteViewer!=='undefined'?remoteViewer:null;if(!v||!v.control)return;"
-                    + "var m=v.macro||{};viewerSend(v,{t:'epicro',cmd:'" + cmd + "',on:!m." + cmd + "});})()";
-            a.web.evaluateJavascript(js, null);
+            if ("end".equals(cmd)) { // 키를 먼저 떼고 0.3초 뒤 닫음 (화면의 [끝내기] 단추와 같은 viewerClose)
+                final WebView w = a.web;
+                w.evaluateJavascript(JS_RELEASE_KEYS, null);
+                a.handler.postDelayed(() -> { if (a.web == w) w.evaluateJavascript(JS_CLOSE_REMOTE, null); }, RELEASE_GAP_MS);
+                a.handler.postDelayed(() -> a.checkRemote(null), RELEASE_GAP_MS + 1500);
+                return;
+            }
+            a.web.evaluateJavascript("(function(){var v=typeof remoteViewer!=='undefined'?remoteViewer:null;if(!v||!v.control)return;"
+                    + "var m=v.macro||{};viewerSend(v,{t:'epicro',cmd:'" + cmd + "',on:!m." + cmd + "});})()", null);
             a.handler.postDelayed(() -> a.checkRemote(null), 1500); // 바뀐 상태를 알림에 빨리 반영
         });
     }
@@ -211,8 +218,9 @@ public class MainActivity extends Activity {
             if (inBackground) enterBackgroundIdle();
         }, 5000);
         web.evaluateJavascript("(function(){var k='';try{if(typeof remoteViewer!=='undefined'&&remoteViewer)k=remoteViewer.key||'';}catch(e){}"
-                + "try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
-                + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}return k;})()", v -> {
+                + "try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}return k;})()", v -> {
+            final WebView w = web;
+            if (w != null) handler.postDelayed(() -> { if (web == w) w.evaluateJavascript(JS_CLOSE_REMOTE, null); }, RELEASE_GAP_MS);
             String key = null;
             try { Object o = new org.json.JSONTokener(v).nextValue(); if (o instanceof String && ((String) o).contains(":")) key = (String) o; } catch (Exception ignored) { }
             if (!alive() || done[0]) return;
@@ -1012,13 +1020,19 @@ public class MainActivity extends Activity {
         b.show();
     }
 
-    /** 키를 모두 떼고 원격을 정상 종료한 뒤(0.5초) 다음 동작 */
+    /** 키를 모두 떼고(0.3초 틈) 원격을 정상 종료한 뒤(0.5초) 다음 동작 */
     private void endRemoteThen(Runnable then) {
         if (web == null) return;
-        web.evaluateJavascript("(function(){try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
-                + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}})()", null);
-        handler.postDelayed(() -> { if (!alive()) return; setRemote(false); then.run(); }, 500);
+        web.evaluateJavascript(JS_RELEASE_KEYS, null);
+        final WebView w = web;
+        handler.postDelayed(() -> { if (web == w) w.evaluateJavascript(JS_CLOSE_REMOTE, null); }, RELEASE_GAP_MS);
+        handler.postDelayed(() -> { if (!alive()) return; setRemote(false); then.run(); }, RELEASE_GAP_MS + 500);
     }
+
+    // 원격 끄기: 눌린 키를 먼저 떼고, 뗌 신호가 PC 로 나갈 틈(0.3초)을 둔 뒤 닫음 (바로 닫으면 연결이 먼저 닫혀 뗌이 안 갈 수 있음)
+    private static final String JS_RELEASE_KEYS = "(function(){try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}})()";
+    private static final String JS_CLOSE_REMOTE = "(function(){try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}})()";
+    private static final long RELEASE_GAP_MS = 300;
 
     // ---- 포그라운드 / 백그라운드 ----
 
@@ -1168,16 +1182,19 @@ public class MainActivity extends Activity {
         if (current.get() == this) current = new java.lang.ref.WeakReference<>(null);
         // 알림 받기 서비스 때문에 앱이 살아 있어도, 닫은 화면의 원격 영상·연결이 뒤에서 계속 돌지 않게 웹 화면을 없앰.
         // 원격 중이었으면 먼저 눌려 있던 키를 모두 풀고 원격을 정상 종료한 뒤(0.5초) 없앰
-        if (web != null) // 원격 여부 확인이 늦을 수 있어 키 풀기는 항상 (원격이 없으면 아무 일도 안 함)
-            web.evaluateJavascript("(function(){try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}"
-                    + "try{if(typeof remoteViewer!=='undefined'&&remoteViewer)viewerClose(true);}catch(e){}})()", null);
-        if (web != null && remoteOn) {
+        if (web != null && remoteOn) { // 키를 먼저 떼고 0.3초 뒤 닫고, 0.5초 더 뒤 없앰
             final WebView w = web;
             web = null;
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            Handler h = new Handler(Looper.getMainLooper());
+            w.evaluateJavascript(JS_RELEASE_KEYS, null);
+            h.postDelayed(() -> w.evaluateJavascript(JS_CLOSE_REMOTE, null), RELEASE_GAP_MS);
+            h.postDelayed(() -> {
                 try { ((android.view.ViewGroup) w.getParent()).removeView(w); } catch (Exception ignored) { }
                 w.destroy();
-            }, 500);
+            }, RELEASE_GAP_MS + 500);
+        } else if (web != null) { // 원격 여부 확인이 늦을 수 있어 키 풀기는 항상 (원격이 없으면 아무 일도 안 함)
+            web.evaluateJavascript(JS_RELEASE_KEYS, null);
+            web.evaluateJavascript(JS_CLOSE_REMOTE, null);
         }
         if (web != null) {
             try {

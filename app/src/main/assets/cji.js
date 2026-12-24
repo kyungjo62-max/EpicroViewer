@@ -171,7 +171,13 @@
 
   var viewer = function () { try { return typeof remoteViewer !== 'undefined' ? remoteViewer : null; } catch (e) { return null; } };
   var toast = function (t) { try { var v = viewer(); if (v && typeof viewerToast === 'function') viewerToast(v, t); } catch (e) { } };
-  function sendRaw(msg) { var v = viewer(); if (!v || typeof viewerSend !== 'function') return false; viewerSend(v, msg); return true; }
+  // 사이트 viewerSend 는 연결이 닫혀 있으면 오류 없이 버림 → 여기서 먼저 확인해 "못 보냄"으로 (그래야 기억했다가 다음 원격 때 뗌)
+  // channel 항목 자체가 없으면(사이트 구조가 바뀜) 확인할 수 없어 그냥 보냄
+  function sendRaw(msg) {
+    var v = viewer(); if (!v || typeof viewerSend !== 'function') return false;
+    if ('channel' in v && !(v.channel && v.channel.readyState === 'open')) return false;
+    viewerSend(v, msg); return true;
+  }
 
   // 키를 순서대로 조금씩 띄워 보냄 (PC 입력기가 따라오게)
   var queue = [], busy = false, held = {}; // held: 이 자판이 눌렀는데 아직 뗌을 못 보낸 키 (Shift·Alt·숫자패드 등)
@@ -784,7 +790,7 @@
   wrapClose();
 
   // 새로 원격(조작)을 시작하면: 지난번에 끊겨 PC 에 눌린 채 남았을 수 있는 키를 먼저 뗌
-  // (Ctrl·Alt·Shift·윈도우 키 + 기억해 둔 키. 연결이 자리 잡도록 1.5초·5초 뒤 두 번, 지금 누르고 있는 키는 건드리지 않음)
+  // (Ctrl·Alt·Shift·윈도우 키 + 기억해 둔 키. 연결이 열리면 바로 한 번, 3초 뒤 한 번 더. 지금 누르고 있는 키는 건드리지 않음)
   var cleanFor = null;
   /** 지난번에 끊겨 PC 에 눌린 채 남았을 수 있는 키를 뗌 (Ctrl·Alt·Shift·윈도우 키 + 기억해 둔 키, 지금 누르고 있는 키는 건드리지 않음) */
   function sendCleanUps(v) {
