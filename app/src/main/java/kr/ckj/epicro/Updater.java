@@ -259,20 +259,60 @@ public class Updater {
         dialog = new AlertDialog.Builder(act)
                 .setTitle("새 버전 · 바뀐 점")
                 .setMessage(msg)
-                .setPositiveButton("업데이트", (d, w) -> startDownload(url))
+                .setPositiveButton("업데이트", (d, w) -> startDownload(url, latest))
                 .setNegativeButton("나중에", null)
                 .show();
     }
 
-    /** [업데이트]: 앱이 직접 설치하지 않고 크롬(기본 브라우저)으로 APK 를 받게 함 → 받은 파일을 눌러 사용자가 설치 */
-    private void startDownload(String url) {
+    /**
+     * [업데이트]: 안드로이드 다운로드 관리자로 받음 (크롬으로 넘어가지 않고, 크롬의 "위험할 수 있는 파일" 확인도 없음).
+     * 다 받으면 시스템 "다운로드 완료" 알림을 눌러 사용자가 설치. 앱이 직접 설치하지는 않음 (설치 권한 없음).
+     * 다운로드 관리자를 못 쓰면(안드로이드 9 이하·꺼져 있음) 예전처럼 크롬으로
+     */
+    private void startDownload(String url, int code) {
         try {
             if (!trusted(new URL(url))) throw new Exception("허용되지 않은 주소");
+        } catch (Exception e) { toast("업데이트를 열 수 없습니다: " + e.getMessage()); return; }
+        if (Build.VERSION.SDK_INT >= 29 && url.endsWith(".apk") && downloadInApp(url, code)) return;
+        try {
             act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
             toast("받기가 끝나면 알림(또는 다운로드)에서 파일을 눌러 설치하세요");
         } catch (Exception e) {
             toast("업데이트를 열 수 없습니다: " + e.getMessage());
         }
+    }
+
+    /** 시험 빌드에서만: 다운로드 관리자로 받기 → 알림 누르기 확인 */
+    void downloadForTest(String url, int code) { if (BuildConfig.SELFTEST) startDownload(url, code); }
+
+    /** 다운로드 관리자로 받기 시작. 같은 버전을 받는 중이면 그대로 두고, 예전에 받은 파일은 지우고 새로 받음 (227KB 라 금방) */
+    private boolean downloadInApp(String url, int code) {
+        try {
+            android.app.DownloadManager dm = act.getSystemService(android.app.DownloadManager.class);
+            if (dm == null) return false;
+            android.content.SharedPreferences p = prefs(act);
+            long prev = p.getLong("upd_dl_id", -1);
+            if (prev >= 0) {
+                int st = -1;
+                try (android.database.Cursor cu = dm.query(new android.app.DownloadManager.Query().setFilterById(prev))) {
+                    if (cu != null && cu.moveToFirst()) st = cu.getInt(cu.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
+                }
+                boolean running = st == android.app.DownloadManager.STATUS_PENDING || st == android.app.DownloadManager.STATUS_RUNNING
+                        || st == android.app.DownloadManager.STATUS_PAUSED;
+                if (running && p.getInt("upd_dl_code", 0) == code) { toast("이미 받는 중이에요. 다 받으면 알림을 눌러 설치하세요"); return true; }
+                dm.remove(prev); // 지난번에 받은 파일·기록 지움 (다운로드 폴더에 쌓이지 않게)
+            }
+            android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url))
+                    .setTitle("epicro 상태 " + shown(code))
+                    .setDescription("다 받으면 눌러서 설치")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "epicro-" + shown(code) + ".apk");
+            long id = dm.enqueue(r);
+            p.edit().putLong("upd_dl_id", id).putInt("upd_dl_code", code).apply();
+            toast("받는 중이에요. 다 받으면 알림창의 [epicro 상태 " + shown(code) + "]를 눌러 설치하세요");
+            return true;
+        } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
     }
 
     /** 업데이트는 GitHub 에서만 받음 (https, github.com / *.githubusercontent.com). 넘겨주기(리다이렉트) 뒤 주소도 확인 */

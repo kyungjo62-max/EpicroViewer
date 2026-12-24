@@ -61,6 +61,21 @@ jobs:
             adb exec-out screencap -p > update.png || true
             for f in intro update; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
             adb shell uiautomator dump /sdcard/ui.xml >/dev/null; B=$(adb shell cat /sdcard/ui.xml | grep -o 'text="업데이트"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 6; echo "===== AFTER UPDATE TAP ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity" || true; else echo "UPDATE BUTTON NOT FOUND"; fi
+            echo "===== IN-APP DOWNLOAD ====="; adb shell am force-stop kr.ckj.epicroviewer; sleep 1
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es upddl_url https://github.com/kyungjo62-max/EpicroViewer/releases/download/v71/epicro.apk --ei upddl_code 71
+            for i in $(seq 1 40); do adb shell ls -l /sdcard/Download/ 2>/dev/null | grep -q "epicro-v15.apk" && break; sleep 2; done; sleep 3
+            adb shell ls -l /sdcard/Download/ || true
+            adb shell cmd statusbar expand-notifications; sleep 3
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null; echo "===== SHADE TEXT ====="; adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -30 || true
+            adb exec-out screencap -p > shade.png || true
+            B=$(adb shell cat /sdcard/ui.xml | grep -o 'text="epicro 상태 v15"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B
+            if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 6; echo "===== AFTER DL NOTI TAP ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity" || true
+              adb shell uiautomator dump /sdcard/ui2.xml >/dev/null; adb shell cat /sdcard/ui2.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -20 || true; adb exec-out screencap -p > dltap.png || true
+              B=$(adb shell cat /sdcard/ui2.xml | grep -o 'text="Settings"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B
+              if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 4; echo "===== INSTALL SOURCE SETTING ====="; adb shell uiautomator dump /sdcard/ui3.xml >/dev/null; adb shell cat /sdcard/ui3.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -12 || true; adb exec-out screencap -p > dlset.png || true; fi
+            else echo "DL NOTI NOT FOUND"; fi
+            for f in shade dltap dlset; do [ -f $f.png ] && { echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; }; done
+            adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1
             echo "===== OLD APP NOTI ====="; adb shell dumpsys notification --noredact | grep -A30 "id=9 " | grep -E "android.title|android.text" | head -3 || true
             adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez old_preview true; sleep 3
             adb exec-out screencap -p > old.png || true
