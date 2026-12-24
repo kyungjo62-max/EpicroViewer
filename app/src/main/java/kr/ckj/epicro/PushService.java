@@ -132,11 +132,13 @@ public class PushService extends Service {
             return START_NOT_STICKY;
         }
         if (ACT_ROTATE.equals(act)) {
+            lastVerify = 0; // 다시 로그인하면 바로 확인·등록 (10분 기다리지 않게)
             new Thread(() -> {
                 synchronized (lock) {
                     PushClient p = client();
                     p.forgetEndpoint();
-                    getSharedPreferences("webpush", MODE_PRIVATE).edit().remove("subscribed").remove("account").apply();
+                    // await_login: 로그아웃 뒤 다시 로그인할 때까지는 등록 실패(401)를 "확인 필요" 알림으로 띄우지 않음
+                    getSharedPreferences("webpush", MODE_PRIVATE).edit().remove("subscribed").remove("account").putBoolean("await_login", true).apply();
                 }
                 main.post(() -> { fails = 0; reconnect(500); });
             }).start();
@@ -246,13 +248,18 @@ public class PushService extends Service {
             try {
                 PushClient p = client();
                 JSONObject sub = new JSONObject().put("endpoint", ep).put("p256dh", p.p256dh()).put("auth", p.auth())
-                        .put("label", "epicro 앱 (안드로이드)").put("agree", true);
+                        .put("label", PushClient.label(this)).put("agree", true);
                 String[] r = p.post("/api/push/subscribe", sub);
+                if (r[0].startsWith("4") && !r[0].equals("401") && !r[0].equals("403") && !r[0].equals("429")) // 이름 때문에 거절됐을 때를 대비해 예전 이름으로 한 번 더
+                    r = p.post("/api/push/subscribe", sub.put("label", PushClient.LEGACY_LABEL));
                 if (r[0].startsWith("2")) {
                     ok = true;
-                    sp.edit().putString("subscribed", ep).apply();
+                    sp.edit().putString("subscribed", ep).remove("await_login").apply();
                     rememberAccount(p, sp);
                     setProblem(null);
+                    removeOldInstalls(p, ep);
+                } else if (("401".equals(r[0]) || "403".equals(r[0])) && sp.getBoolean("await_login", false)) {
+                    setProblem(null); // 로그아웃한 상태: 다시 로그인하면 등록됨 (경고 알림 안 띄움)
                 } else setProblem("사이트 등록 실패 (" + r[0] + ") — 앱을 열어 로그인을 확인해 주세요");
             } catch (Exception e) {
                 setProblem("사이트 등록 실패 — 잠시 뒤 다시 시도합니다");
@@ -303,11 +310,42 @@ public class PushService extends Service {
                     if (subs != null) for (int i = 0; i < subs.length(); i++)
                         if (mine.equals(subs.getJSONObject(i).optString("key"))) { found = true; break; }
                     if (!found) sp.edit().remove("subscribed").apply();
+                    else removeOldInstalls(subs, mine, p);
                 }
             } catch (Exception ignored) { return; }
         }
         if (reconnectNeeded) main.post(() -> { fails = 0; reconnect(0); });
         else { PushClient p = pc; String ep = p != null ? p.endpoint() : null; if (ep != null) ensureSubscribed(ep); }
+    }
+
+    /**
+     * 같은 폰의 예전 설치(앱을 지웠다 다시 깔거나, 이름 바뀌기 전 앱)가 사이트에 남긴 알림 등록을 지움.
+     * 지우는 것: 이 폰 표시가 같은 이름이거나 예전 이름("epicro 앱 (안드로이드)")인 등록 중 지금 이 앱 것이 아닌 것.
+     * 지금 이 앱 등록이 목록에 있을 때만 (내 것을 확실히 알 때만) 지움
+     */
+    private void removeOldInstalls(PushClient p, String ep) {
+        try {
+            String[] info = p.get("/api/push");
+            if (!"200".equals(info[0])) return;
+            removeOldInstalls(new JSONObject(info[1]).optJSONArray("subscriptions"), PushClient.subKey(ep), p);
+        } catch (Exception ignored) { }
+    }
+
+    private void removeOldInstalls(JSONArray subs, String mine, PushClient p) {
+        if (subs == null || mine == null) return;
+        try {
+            boolean found = false;
+            for (int i = 0; i < subs.length(); i++) if (mine.equals(subs.getJSONObject(i).optString("key"))) { found = true; break; }
+            if (!found) return;
+            String me = PushClient.label(this);
+            for (int i = 0; i < subs.length(); i++) {
+                JSONObject s = subs.getJSONObject(i);
+                String label = s.optString("label");
+                if (mine.equals(s.optString("key")) || !(label.equals(me) || label.equals(PushClient.LEGACY_LABEL))) continue;
+                long id = s.optLong("id", -1);
+                if (id > 0) try { p.delete("/api/push/" + id); } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
     }
 
     /** 지금 로그인된 계정 ("provider:아이디"), 모르면 null */

@@ -113,6 +113,29 @@ final class PushClient {
         }
     }
 
+    String[] delete(String path) throws Exception {
+        try (Response r = http.newCall(site(path).delete().build()).execute()) {
+            return new String[]{String.valueOf(r.code()), r.body() != null ? r.body().string() : ""};
+        }
+    }
+
+    /** 예전(v14 까지) 등록 이름 */
+    static final String LEGACY_LABEL = "epicro 앱 (안드로이드)";
+
+    /**
+     * 사이트 알림 목록에 보일 이름: "epicro 앱 (안드로이드 a1f3)". 끝 4글자는 이 폰 표시
+     * (안드로이드 기기 ID 를 줄인 것: 같은 폰에서 앱을 지웠다 다시 깔아도 같음, 다른 폰과는 다름).
+     * 같은 폰의 예전 설치가 남긴 등록을 골라 지우는 데 씀. 못 읽으면 예전 이름
+     */
+    static String label(Context c) {
+        try {
+            String id = android.provider.Settings.Secure.getString(c.getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            if (id == null || id.isEmpty()) return LEGACY_LABEL;
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(("epicro:" + id).getBytes("UTF-8"));
+            return "epicro 앱 (안드로이드 " + String.format("%02x%02x", h[0] & 0xff, h[1] & 0xff) + ")";
+        } catch (Exception e) { return LEGACY_LABEL; }
+    }
+
     String[] put(String path, JSONObject body) throws Exception {
         RequestBody rb = RequestBody.create(body.toString(), JSON);
         try (Response r = http.newCall(site(path).put(rb).build()).execute()) {

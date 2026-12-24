@@ -387,6 +387,8 @@ public class MainActivity extends Activity {
                 if (url != null && (url.equals("https://epicro.kr/") || url.equals("https://epicro.kr/#home"))
                         && hasJoinUrl()) {
                     view.loadUrl(STATUS_URL);
+                    // 키 링크로 로그인한 직후일 수 있음: 알림 등록 확인 (로그아웃 뒤 다시 로그인했으면 바로 등록)
+                    if (AlertChecker.enabled(MainActivity.this)) PushService.verify(MainActivity.this);
                 }
             }
         });
@@ -628,6 +630,7 @@ public class MainActivity extends Activity {
             i.removeExtra("widget_preview");
             showWidgetPreview();
             PushClient.selfTest(this); // 시험: 줄인 빌드에서 OkHttp(HTTP·WebSocket) 동작 확인
+            android.util.Log.i("epicro", "SELFTEST LABEL " + PushClient.label(this)); // 시험: 알림 등록 이름 (이 폰 표시 4글자)
             handler.postDelayed(() -> showRemoteEnded("dev1:0"), 1500); // 시험: 원격 끝냄 알림 (다시 원격). 화면이 뜰 때 지우는 것 뒤에
             // 시험: 보안 저장소 암호화·풀기·평문 옮기기 확인 (로그로)
             try {
