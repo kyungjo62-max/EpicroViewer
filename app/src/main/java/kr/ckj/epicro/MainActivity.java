@@ -655,7 +655,6 @@ public class MainActivity extends Activity {
             } catch (Exception e) { android.util.Log.i("epicro", "SECURESTORE FAIL " + e); }
         }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("update_preview", false)) { i.removeExtra("update_preview"); updater.previewForTest(); }
-        if (BuildConfig.SELFTEST && i.hasExtra("upddl_url")) { String u = i.getStringExtra("upddl_url"); int c = i.getIntExtra("upddl_code", 0); i.removeExtra("upddl_url"); updater.downloadForTest(u, c); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("old_preview", false)) { i.removeExtra("old_preview"); offerRemoveOld(true); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("obtrm_preview", false)) { i.removeExtra("obtrm_preview"); updater.askRemoveObtainium(true); }
         if (BuildConfig.SELFTEST && i.hasExtra("endremote_preview")) { int k = i.getIntExtra("endremote_preview", 0); i.removeExtra("endremote_preview"); showEndRemoteDialog(k, () -> { }); }
