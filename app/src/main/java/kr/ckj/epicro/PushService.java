@@ -288,6 +288,7 @@ public class PushService extends Service {
                 PushClient p = client();
                 SharedPreferences sp = getSharedPreferences("webpush", MODE_PRIVATE);
                 String[] info = p.get("/api/push");
+                if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST VERIFY " + info[0]);
                 if (!"200".equals(info[0])) return; // 로그인 전이면 확인할 수 없음 (알림은 그대로 옴)
                 JSONObject j = new JSONObject(info[1]);
                 if (!j.optBoolean("enabled", true)) return;
