@@ -77,7 +77,6 @@ public class PushService extends Service {
 
     @Override
     public void onCreate() {
-        ErrorLog.install(this);
         super.onCreate();
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NID, buildWait(), ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);

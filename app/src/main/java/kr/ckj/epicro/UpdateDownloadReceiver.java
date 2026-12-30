@@ -13,7 +13,6 @@ import android.content.Intent;
 public class UpdateDownloadReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
-        ErrorLog.install(c);
         if (!DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(i.getAction())) return;
         long id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
         if (id < 0) return;

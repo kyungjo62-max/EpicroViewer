@@ -156,27 +156,6 @@ public class MainActivity extends Activity {
     /** 원격 화면(웹)이 살아 있는지 (서비스가 원격 끝내기를 받았을 때 확인) */
     static boolean hasScreen() { MainActivity a = current.get(); return a != null && a.web != null; }
 
-    /** 메뉴 [오류 기록 보내기]: 건수·마지막 시각을 보여 주고 [보내기](카톡 등 고른 앱으로)·[지우기] */
-    private void showErrorLog() {
-        String log = ErrorLog.read(this);
-        int n = ErrorLog.count(log);
-        if (n == 0) { Toast.makeText(this, "기록된 오류가 없습니다", Toast.LENGTH_SHORT).show(); return; }
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("오류 기록 " + n + "건")
-                .setMessage("마지막: " + ErrorLog.lastTime(log)
-                        + "\n\n[보내기]를 누르면 카톡 등으로 보낼 수 있어요.\n앱 버전·안드로이드 버전·기종이 같이 들어갑니다.")
-                .setPositiveButton("보내기", (d, w) -> {
-                    Intent s = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_SUBJECT, "epicro 상태 오류 기록")
-                            .putExtra(Intent.EXTRA_TEXT, ErrorLog.report(this));
-                    try { startActivity(Intent.createChooser(s, "오류 기록 보내기")); }
-                    catch (Exception e) { Toast.makeText(this, "보낼 앱이 없습니다", Toast.LENGTH_SHORT).show(); }
-                })
-                .setNeutralButton("지우기", (d, w) -> { ErrorLog.clear(this); Toast.makeText(this, "오류 기록을 지웠습니다", Toast.LENGTH_SHORT).show(); })
-                .setNegativeButton("닫기", null)
-                .show();
-    }
-
     /**
      * 사이트 원격 화면이 바뀌어 앱이 빌려 쓰는 기능이 없음 (cji.js 가 원격을 켤 때 확인).
      * 빠진 것이 바뀌었을 때만 한 번 알림 (매번 띄우지 않음). 다 있으면 기억을 지움 (나중에 또 바뀌면 다시 알림)
@@ -186,7 +165,6 @@ public class MainActivity extends Activity {
         if (miss == null || miss.isEmpty()) { sp.edit().remove("site_miss").apply(); return; }
         if (miss.equals(sp.getString("site_miss", null))) return;
         sp.edit().putString("site_miss", miss).apply();
-        ErrorLog.note(this, "사이트 원격 화면이 바뀜: 없음 = " + miss, null);
         Toast.makeText(this, "사이트가 바뀌어 일부 기능이 안 될 수 있어요: " + miss.replace(",", ", "), Toast.LENGTH_LONG).show(); // 토스트는 두 줄까지만 보임
     }
 
@@ -280,7 +258,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        ErrorLog.install(this);
         setTitle("epicro 상태");
         updater = new Updater(this);
         Updater.cleanupInstalled(this); // 업데이트로 깔렸으면 받아 둔 APK 지움 (업데이트 신호를 놓쳤을 때를 대비해 켤 때도)
@@ -393,7 +370,6 @@ public class MainActivity extends Activity {
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 // 백그라운드에서 웹 엔진이 종료됨 → 새로 만들어 다시 불러옴 (앱 강제종료 방지)
                 if (view != web) return true;
-                ErrorLog.note(MainActivity.this, "웹 화면 엔진 종료 (" + (detail != null && detail.didCrash() ? "충돌" : "메모리 부족") + ") → 다시 불러옴", null);
                 WebView old = web;
                 webPaused = false;
                 exitFullView(); // 전체 화면 영상이 새 화면을 가린 채 남지 않게
@@ -693,11 +669,6 @@ public class MainActivity extends Activity {
             } catch (Exception e) { android.util.Log.i("epicro", "SECURESTORE FAIL " + e); }
         }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("update_preview", false)) { i.removeExtra("update_preview"); updater.previewForTest(); }
-        if (BuildConfig.SELFTEST && i.getBooleanExtra("errlog_preview", false)) { // 시험: 오류 기록 창 모양
-            i.removeExtra("errlog_preview");
-            ErrorLog.note(this, "시험 기록", new IllegalStateException("시험용 오류"));
-            showErrorLog();
-        }
         if (BuildConfig.SELFTEST && i.hasExtra("site_preview")) { String m = i.getStringExtra("site_preview"); i.removeExtra("site_preview"); siteChanged(m); }
         if (BuildConfig.SELFTEST && i.hasExtra("upddl_url")) { String u = i.getStringExtra("upddl_url"); int c = i.getIntExtra("upddl_code", 0); i.removeExtra("upddl_url"); updater.downloadForTest(u, c); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("old_preview", false)) { i.removeExtra("old_preview"); offerRemoveOld(true); }
@@ -799,7 +770,6 @@ public class MainActivity extends Activity {
         menu.add(2, 14, 21, "백업 원격 (크롬 원격 데스크톱)");
         menu.add(3, 7, 30, "배터리 최적화 제외 설정");
         menu.add(3, 6, 31, "업데이트 확인 (" + Updater.shown(BuildConfig.VERSION_CODE) + ")");
-        menu.add(3, 18, 32, "오류 기록 보내기");
         menu.add(3, 16, 33, "앱 안내 · 약관");
         menu.add(4, 4, 40, "다시 로그인 (키 링크)");
         menu.add(4, 5, 41, "로그아웃 (쿠키 삭제)");
@@ -841,7 +811,6 @@ public class MainActivity extends Activity {
             case 13: chooseAlertKinds(); return true;
             case 14: openBackupRemote(); return true;
             case 16: showIntro(false); return true;
-            case 18: showErrorLog(); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")

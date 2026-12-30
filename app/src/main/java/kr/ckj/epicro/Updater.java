@@ -323,7 +323,7 @@ public class Updater {
             toast("받는 중이에요…");
             watchDownload(id, code, url);
             return true;
-        } catch (Exception e) { ErrorLog.note(act, "업데이트 앱 안 받기 실패 → 크롬", e); return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
+        } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
     }
 
     /**
@@ -444,7 +444,7 @@ public class Updater {
                 toast(name + " 를 누르면 설치돼요" + (p.getBoolean("upd_files_used", false) ? "" : "\n(처음 한 번은 [설정] → '이 출처 허용'을 켜 주세요)"));
                 p.edit().putBoolean("upd_files_used", true).apply();
                 return;
-            } catch (Exception e) { ErrorLog.note(act, "다운로드 목록 열기 실패 → 크롬", e); } // 다운로드 목록 화면이 없는 폰 → 크롬으로
+            } catch (Exception ignored) { } // 다운로드 목록 화면이 없는 폰 → 크롬으로
         }
         if (url == null) { toast("업데이트 창에서 [업데이트]를 다시 눌러 주세요"); return; }
         try {

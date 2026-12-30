@@ -66,7 +66,6 @@ public class WidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context c, Intent i) {
-        ErrorLog.install(c);
         if (i.getAction() != null && i.getAction().startsWith("android.appwidget.action.")) hasCache = null; // 위젯이 늘거나 줄었을 수 있음
         super.onReceive(c, i);
         if (ACT_REFRESH.equals(i.getAction())) {
