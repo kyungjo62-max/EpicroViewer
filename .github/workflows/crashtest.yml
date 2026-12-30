@@ -46,6 +46,7 @@ jobs:
             adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity
             sleep 25
             adb exec-out screencap -p > intro.png || true
+            echo "===== LOGIN WARNING BEFORE KEY LINK (should be 0) ====="; adb shell dumpsys notification --noredact | grep "android.title" | grep -c "확인 필요" || true
             echo "===== CRASH LOG ====="; adb logcat -d -b crash || true
             echo "===== APP LOG ====="; adb logcat -d | grep -E "AndroidRuntime|FATAL|kr.ckj.epicro|epicro" | tail -120 || true
             echo "===== TOP ACTIVITY ====="; adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
@@ -104,6 +105,8 @@ jobs:
             adb shell input keyevent 3; sleep 2; adb shell input swipe 540 2000 540 500 300; sleep 3
             adb exec-out screencap -p > home.png || true
             echo "===== home BEGIN ====="; base64 -w 1500 home.png | sed "s/^/B64home:/"; echo "===== home END ====="
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez bgend_preview true; sleep 5; adb shell input keyevent 3; sleep 16
+            echo "===== BG END (REMOTE ENDED should be 1 line) ====="; adb logcat -d | grep -E "SELFTEST (BGEND|REMOTE ENDED)" || true; adb shell dumpsys activity services kr.ckj.epicroviewer | grep -E "ServiceRecord" || true
             echo "===== PACKAGES ====="; adb shell pm list packages | grep -E "kr.ckj" || true
             echo "===== LATE CRASH LOG ====="; adb logcat -d -b crash || true; adb logcat -d | grep -E "SELFTEST|AndroidRuntime|publicsuffix|PublicSuffix" | tail -10 || true
             echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicroviewer | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true

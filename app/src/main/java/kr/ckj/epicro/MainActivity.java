@@ -674,6 +674,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.SELFTEST && i.getBooleanExtra("old_preview", false)) { i.removeExtra("old_preview"); offerRemoveOld(true); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("obtrm_preview", false)) { i.removeExtra("obtrm_preview"); updater.askRemoveObtainium(true); }
         if (BuildConfig.SELFTEST && i.hasExtra("endremote_preview")) { int k = i.getIntExtra("endremote_preview", 0); i.removeExtra("endremote_preview"); showEndRemoteDialog(k, () -> { }); }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("bgend_preview", false)) { i.removeExtra("bgend_preview"); bgEndTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("updnoti_preview", false)) {
             i.removeExtra("updnoti_preview");
             java.util.TreeMap<Integer, String> m = new java.util.TreeMap<>(java.util.Collections.reverseOrder());
@@ -950,12 +951,12 @@ public class MainActivity extends Activity {
         try {
             String at = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US) {{
                 setTimeZone(java.util.TimeZone.getTimeZone("UTC")); }}.format(new java.util.Date());
-            // 창 1: 보스 소환 중(벨트 꺼짐), 창 2: 사냥 중(벨트 켜짐, 경험치 오르는 중)
+            // 창 3·4 를 쓰는 경우. 창 3: 보스 소환 중(벨트 꺼짐), 창 4: 사냥 중(벨트 켜짐, 경험치 오르는 중)
             String json = "[{\"id\":\"dev1\",\"live\":{\"receivedAt\":\"" + at + "\",\"status\":{\"panes\":["
-                    + "{\"index\":0,\"connected\":true,\"playerName\":\"[칭호]ckj00\",\"bossRunning\":true,\"beltRunning\":false,\"woodPerHour\":7170755,\"blessSeconds\":null,"
+                    + "{\"index\":2,\"connected\":true,\"playerName\":\"[칭호]ckj00\",\"bossRunning\":true,\"beltRunning\":false,\"woodPerHour\":7170755,\"blessSeconds\":null,"
                     + "\"levelUp\":{\"paused\":true},"
                     + "\"dungeonTimers\":[{\"name\":\"목둔 던전\",\"state\":\"open\"},{\"name\":\"용의 성지\",\"state\":\"cooldown\",\"remainingSeconds\":1112}]},"
-                    + "{\"index\":1,\"connected\":true,\"playerName\":\"ckj01\",\"bossRunning\":false,\"beltRunning\":true,\"woodPerHour\":0,\"blessSeconds\":3942,"
+                    + "{\"index\":3,\"connected\":true,\"playerName\":\"ckj01\",\"bossRunning\":false,\"beltRunning\":true,\"woodPerHour\":0,\"blessSeconds\":3942,"
                     + "\"levelUp\":{\"paused\":false,\"seconds10m\":8130,\"seconds1h\":9000},"
                     + "\"dungeonTimers\":[{\"name\":\"목둔 던전\",\"state\":\"cooldown\",\"remainingSeconds\":2525},{\"name\":\"용의 성지\",\"state\":\"open\"}]}"
                     + "]}}}]";
@@ -969,6 +970,7 @@ public class MainActivity extends Activity {
             WidgetProvider.Kind[] kinds = {WidgetProvider.Kind.W4x2, WidgetProvider.Kind.W2x2, WidgetProvider.Kind.W2x1, WidgetProvider.Kind.W4x1};
             int[][] size = {{-1, 190}, {180, 190}, {180, 60}, {-1, 70}}; // 실제 폰 칸보다 조금 작게 잡아 잘림 확인
             for (int i = 0; i < kinds.length; i++) {
+                getSharedPreferences("widget", MODE_PRIVATE).edit().putInt("slot_0", kinds[i] == WidgetProvider.Kind.W2x1 ? 1 : 0).apply(); // 2×2 는 위 창, 2×1 은 아래 창
                 android.widget.RemoteViews rv = WidgetProvider.render(this, kinds[i], arr);
                 android.view.View w = rv.apply(this, box);
                 android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
@@ -976,6 +978,7 @@ public class MainActivity extends Activity {
                 lp.bottomMargin = (int) (8 * dp);
                 box.addView(w, lp);
             }
+            getSharedPreferences("widget", MODE_PRIVATE).edit().remove("slot_0").apply();
             android.widget.ScrollView sv = new android.widget.ScrollView(this);
             sv.addView(box);
             new AlertDialog.Builder(this).setTitle("위젯 미리보기").setView(sv).setPositiveButton("닫기", null).show();
@@ -1177,8 +1180,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * 시험: 가짜 원격 화면으로 백그라운드 자동 종료를 돌려 봄. 종료 직후 틈에 원격 확인이 겹쳐도 알림이 한 번만 떠야 함.
+     * (부른 뒤 8초 안에 홈으로 나가 있어야 함)
+     */
+    private void bgEndTest() {
+        web.loadDataWithBaseURL("https://epicro.kr/", "<html><body><div class='viewer'><button class='viewer-close'>끝내기</button></div><script>"
+                + "var remoteViewer={key:'dev1:2',control:true,channel:{readyState:'open'}};"
+                + "function viewerClose(){remoteViewer=null;var e=document.querySelector('.viewer');if(e)e.remove();}</script></body></html>", "text/html", "UTF-8", null);
+        handler.postDelayed(() -> checkRemote(() -> android.util.Log.i("epicro", "SELFTEST BGEND start remote=" + remoteOn)), 3000);
+        handler.postDelayed(() -> {
+            android.util.Log.i("epicro", "SELFTEST BGEND run bg=" + inBackground + " remote=" + remoteOn);
+            bgSince = SystemClock.elapsedRealtime() - BG_END_MS - 1000;
+            bgAlert.run();
+            for (int t = 20; t <= 400; t += 40) handler.postDelayed(() -> checkRemote(null), t);
+        }, 9000);
+        handler.postDelayed(() -> android.util.Log.i("epicro", "SELFTEST BGEND end remote=" + remoteOn + " paused=" + webPaused), 17000);
+    }
+
     /** 원격을 끝냈다는 알림. 누르면 그 창으로 다시 원격 (위젯 [원격 시작]과 같은 길) */
     private void showRemoteEnded(String key) {
+        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST REMOTE ENDED " + key);
         KeepAliveService.createChannels(this);
         android.app.PendingIntent pi = KeepAliveService.openApp(this);
         if (key != null) {
