@@ -283,18 +283,18 @@ public class WidgetProvider extends AppWidgetProvider {
                     : (anyOnline[0] ? "● 연결됨" : "○ PC 꺼짐") + (hm.isEmpty() ? "" : " · " + hm + " 기준");
             v.setTextViewText(R.id.head, head + (stale ? (k == Kind.W2x2 ? " !" : " (갱신 실패)") : ""));
         }
-        // 보여 줄 창: 한 창짜리는 고른 창 번호, 두 창짜리는 앞의 두 개
+        // 보여 줄 창: 켜진 창을 사이트처럼 위에서부터. 한 창짜리는 고른 순서(위 0 · 아래 1), 두 창짜리는 앞의 두 개 (창 번호는 사용자 마음이라 안 따짐)
         List<Pane> show = new ArrayList<>();
         if (k.slots == 1) {
             int want = c.getSharedPreferences("widget", Context.MODE_PRIVATE).getInt("slot_" + widgetId, 0);
-            for (Pane x : all) if (x.index == want) { show.add(x); break; }
+            if (want < all.size()) show.add(all.get(want));
         } else for (int i = 0; i < all.size() && show.size() < 2; i++) show.add(all.get(i));
 
         if (show.isEmpty()) {
             if (k == Kind.W2x1) v.setViewVisibility(id(c, "p0_btn"), View.GONE); // 2×1 은 버튼이 칸 밖에 있음
             v.setViewVisibility(R.id.panes, View.GONE);
             v.setViewVisibility(R.id.empty, View.VISIBLE);
-            v.setTextViewText(R.id.empty, !anyOnline[0] ? "켜져 있는 PC 가 없습니다" : k.slots == 1 ? "그 창에 War3 가 없습니다" : "War3 를 켠 창이 없습니다");
+            v.setTextViewText(R.id.empty, !anyOnline[0] ? "켜져 있는 PC 가 없습니다" : all.isEmpty() ? "War3 를 켠 창이 없습니다" : "War3 를 켠 창이 하나뿐입니다");
             return v;
         }
         v.setViewVisibility(R.id.empty, View.GONE);

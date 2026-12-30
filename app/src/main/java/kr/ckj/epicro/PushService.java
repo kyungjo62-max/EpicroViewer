@@ -210,7 +210,13 @@ public class PushService extends Service {
                 String vapid = p.vapid();
                 if (vapid == null) { // 처음 한 번: 사이트에서 서버 키 받기 (로그인 필요)
                     String[] info = p.get("/api/push");
-                    if (!"200".equals(info[0])) { setProblem("로그인이 필요합니다 (앱을 열어 주세요)"); main.post(this::retryLater); return; }
+                    if (!"200".equals(info[0])) {
+                        // 처음 설치해 키 링크를 넣기 전이거나 지금 앱에서 로그인하는 중이면 경고하지 않음
+                        boolean linked = Updater.prefs(this).contains(MainActivity.KEY_JOIN);
+                        setProblem(linked && !MainActivity.visible ? "로그인이 필요합니다 (앱을 열어 주세요)" : null);
+                        main.post(this::retryLater);
+                        return;
+                    }
                     vapid = new JSONObject(info[1]).getString("publicKey");
                 }
                 p.connect(vapid, new PushClient.Listener() {
@@ -306,11 +312,14 @@ public class PushService extends Service {
                 if (!reconnectNeeded && ep != null && ep.equals(sp.getString("subscribed", null))) {
                     String mine = PushClient.subKey(ep);
                     JSONArray subs = j.optJSONArray("subscriptions");
-                    boolean found = false;
+                    String label = null; // 사이트에 적힌 이 앱 등록의 이름 (null = 등록이 없음)
                     if (subs != null) for (int i = 0; i < subs.length(); i++)
-                        if (mine.equals(subs.getJSONObject(i).optString("key"))) { found = true; break; }
-                    if (!found) sp.edit().remove("subscribed").apply();
-                    else removeOldInstalls(subs, mine, p);
+                        if (mine.equals(subs.getJSONObject(i).optString("key"))) { label = subs.getJSONObject(i).optString("label"); break; }
+                    if (label == null) sp.edit().remove("subscribed").apply();
+                    else {
+                        renameLegacy(p, sp, ep, label);
+                        removeOldInstalls(subs, mine, p);
+                    }
                 }
             } catch (Exception ignored) { return; }
         }
@@ -319,8 +328,23 @@ public class PushService extends Service {
     }
 
     /**
-     * 같은 폰의 예전 설치(앱을 지웠다 다시 깔거나, 이름 바뀌기 전 앱)가 사이트에 남긴 알림 등록을 지움.
-     * 지우는 것: 이 폰 표시가 같은 이름이거나 예전 이름("epicro 앱 (안드로이드)")인 등록 중 지금 이 앱 것이 아닌 것.
+     * 이 앱 등록이 폰 표시 없는 예전 이름으로 남아 있으면 같은 주소로 다시 등록해 새 이름으로 바꿈.
+     * (v22 까지의 앱을 다른 기기에 깔면 예전 이름인 등록을 지워 버리므로). 사이트가 이름을 안 바꿔 줘도 주소마다 한 번만
+     */
+    private void renameLegacy(PushClient p, SharedPreferences sp, String ep, String label) {
+        String me = PushClient.label(this);
+        if (!PushClient.LEGACY_LABEL.equals(label) || me.equals(label) || ep.equals(sp.getString("renamed", null))) return;
+        try {
+            p.post("/api/push/subscribe", new JSONObject().put("endpoint", ep).put("p256dh", p.p256dh()).put("auth", p.auth())
+                    .put("label", me).put("agree", true));
+            sp.edit().putString("renamed", ep).apply();
+        } catch (Exception ignored) { } // 망 오류면 다음에 다시. 등록은 그대로라 알림은 계속 옴
+    }
+
+    /**
+     * 같은 폰의 예전 설치(앱을 지웠다 다시 깐 것)가 사이트에 남긴 알림 등록을 지움.
+     * 지우는 것: 이 폰 표시가 같은 이름인 등록 중 지금 이 앱 것이 아닌 것.
+     * 폰 표시가 없는 예전 이름("epicro 앱 (안드로이드)")은 어느 기기 것인지 알 수 없어 건드리지 않음.
      * 지금 이 앱 등록이 목록에 있을 때만 (내 것을 확실히 알 때만) 지움
      */
     private void removeOldInstalls(PushClient p, String ep) {
@@ -338,10 +362,10 @@ public class PushService extends Service {
             for (int i = 0; i < subs.length(); i++) if (mine.equals(subs.getJSONObject(i).optString("key"))) { found = true; break; }
             if (!found) return;
             String me = PushClient.label(this);
+            if (me.equals(PushClient.LEGACY_LABEL)) return; // 폰 표시를 못 읽음: 다른 기기 것과 구별할 수 없음
             for (int i = 0; i < subs.length(); i++) {
                 JSONObject s = subs.getJSONObject(i);
-                String label = s.optString("label");
-                if (mine.equals(s.optString("key")) || !(label.equals(me) || label.equals(PushClient.LEGACY_LABEL))) continue;
+                if (mine.equals(s.optString("key")) || !me.equals(s.optString("label"))) continue;
                 long id = s.optLong("id", -1);
                 if (id > 0) try { p.delete("/api/push/" + id); } catch (Exception ignored) { }
             }

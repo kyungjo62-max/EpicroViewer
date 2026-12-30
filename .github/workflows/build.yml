@@ -26,17 +26,19 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
-      # 고정 서명키 (Settings > Secrets > Actions 에 KEYSTORE_B64, KEYSTORE_PASS 등록 시 사용)
+      # 고정 서명키 (Settings > Secrets > Actions 의 KEYSTORE_B64, KEYSTORE_PASS).
+      # 없으면 여기서 멈춤: 임시 키로 서명한 앱이 최신 버전으로 올라가면 모든 폰에서 업데이트 설치가 실패함
       - name: Restore keystore
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/epicro.jks"
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/epicro.jks" >> "$GITHUB_ENV"
-          else
-            echo "::warning::KEYSTORE_B64 없음 - 디버그 키로 서명 (앱 내 업데이트 설치 불가)"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ]; then
+            echo "::error::서명 키(KEYSTORE_B64·KEYSTORE_PASS)가 없어 빌드를 멈춤 - 새 버전을 올리지 않음"
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/epicro.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/epicro.jks" >> "$GITHUB_ENV"
 
       # 천지인 스크립트(cji.js)를 줄여서 넣음 (49KB → 약 30KB, 저장소 원본은 그대로). 안 되면 원본 그대로 빌드
       - run: npx --yes terser@5.51.4 app/src/main/assets/cji.js -c -m -o app/src/main/assets/cji.js && ls -l app/src/main/assets/cji.js || echo "::warning::cji.js 줄이기 건너뜀"

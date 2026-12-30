@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "epicro.kr";
     private static final String STATUS_URL = "https://epicro.kr/#status";
     private static final String PREFS = "epicro";
-    private static final String KEY_JOIN = "join_url";
+    static final String KEY_JOIN = "join_url";
     private static final long REMOTE_POLL_MS = 15_000L;       // 원격 상태 예비 확인 주기 (평소엔 cji.js 의 __ep:rs 신호로 바로 확인)
     private static final long BG_END_MS = 30 * 60_000L;       // 원격 켜진 채 백그라운드 30분 → 원격 끝냄 + 알림
     // 모바일 데이터(돈 드는 망)면 10분: 안 보는 동안에도 PC 가 저화질 영상을 계속 보냄 (사이트 기준 최대 시간당 약 0.7GB)
@@ -224,34 +224,51 @@ public class MainActivity extends Activity {
     /** 백그라운드 원격 자동 종료 시각을 지금 망에 맞춰 다시 잡음 (와이파이 30분, 모바일 데이터 10분. 나간 때부터 셈) */
     private void scheduleBgEnd() {
         handler.removeCallbacks(bgAlert);
-        if (!inBackground || !remoteOn || bgSince == 0) return;
+        if (ending || !inBackground || !remoteOn || bgSince == 0) return;
         long left = bgSince + (onCell ? BG_END_CELL_MS : BG_END_MS) - SystemClock.elapsedRealtime();
         handler.postDelayed(bgAlert, Math.max(0, left));
     }
 
-    /** 원격 켠 채 백그라운드 30분(모바일 데이터 10분): 키를 모두 풀고 원격을 정상 종료 → 웹 화면 멈춤 → [다시 원격] 알림 */
+    private boolean ending = false; // 백그라운드 자동 종료가 진행 중 (그사이 또 시작하지 않게)
+
+    /**
+     * 원격 켠 채 백그라운드 30분(모바일 데이터 10분): 키를 모두 풀고 원격을 정상 종료 → 웹 화면 멈춤 → [다시 원격] 알림.
+     * '꺼짐' 표시와 알림은 원격을 닫은 답이 온 뒤에 함 — 먼저 하면 닫히기 전 틈(0.3초)에 겹친 원격 확인이
+     * "다시 켜짐"으로 보고 한 번 더 끝내 알림이 두 번 울림
+     */
     private void endRemoteIdle() {
-        if (web == null) return;
+        if (web == null || ending) return;
+        ending = true;
         final boolean[] done = {false};
         handler.postDelayed(() -> { // 웹 화면이 멈춰 답이 안 오면: 그래도 연결 유지(깨우기 잠금)는 끝냄
             if (done[0] || !alive()) return;
             done[0] = true;
+            ending = false;
+            if (!inBackground) return; // 그사이 앱으로 돌아옴
             setRemote(false);
             showRemoteEnded(null);
-            if (inBackground) enterBackgroundIdle();
+            enterBackgroundIdle();
         }, 5000);
         web.evaluateJavascript("(function(){var k='';try{if(typeof remoteViewer!=='undefined'&&remoteViewer)k=remoteViewer.key||'';}catch(e){}"
                 + "try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}return k;})()", v -> {
             final WebView w = web;
-            if (w != null) handler.postDelayed(() -> { if (web == w) w.evaluateJavascript(JS_CLOSE_REMOTE, null); }, RELEASE_GAP_MS);
-            String key = null;
-            try { Object o = new org.json.JSONTokener(v).nextValue(); if (o instanceof String && ((String) o).contains(":")) key = (String) o; } catch (Exception ignored) { }
-            if (!alive() || done[0]) return;
-            done[0] = true;
-            setRemote(false);
-            showRemoteEnded(key);
-            // 사이트가 끝냄을 마저 보낼 틈(1초)을 두고 웹 화면 멈춤 + 연결 유지 서비스 끔 (배터리)
-            handler.postDelayed(() -> { if (alive() && inBackground && !remoteOn) enterBackgroundIdle(); }, 1000);
+            String k = null;
+            try { Object o = new org.json.JSONTokener(v).nextValue(); if (o instanceof String && ((String) o).contains(":")) k = (String) o; } catch (Exception ignored) { }
+            final String key = k;
+            if (w == null || done[0]) return;
+            handler.postDelayed(() -> {
+                if (web != w || done[0]) return;
+                if (!inBackground) { done[0] = true; ending = false; return; } // 그 틈에 앱으로 돌아옴: 원격을 그대로 둠
+                w.evaluateJavascript(JS_CLOSE_REMOTE, r -> { // 앞서 보낸 원격 확인의 답은 모두 이 답보다 먼저 옴
+                    if (!alive() || done[0]) return;
+                    done[0] = true;
+                    ending = false;
+                    setRemote(false);
+                    if (inBackground) showRemoteEnded(key);
+                    // 사이트가 끝냄을 마저 보낼 틈(1초)을 두고 웹 화면 멈춤 + 연결 유지 서비스 끔 (배터리)
+                    handler.postDelayed(() -> { if (alive() && inBackground && !remoteOn) enterBackgroundIdle(); }, 1000);
+                });
+            }, RELEASE_GAP_MS);
         });
     }
 
@@ -851,7 +868,7 @@ public class MainActivity extends Activity {
             {"\uD83D\uDD12", "개인정보", "는 따로 모으지 않아요. 앱 서버가 없고, 키 링크는 폰에 암호화해 저장"},
             {"\u2B06\uFE0F", "업데이트", "는 GitHub 에서 확인 → 바뀐 점을 보고 [업데이트] → 다 받으면 열리는 다운로드 목록에서 직접 설치"},
             {"\uD83D\uDD0B", "배터리 최적화 제외", "는 원격·알림이 끊기지 않게 부탁하는 것. 폰 설정에서 언제든 되돌리기"},
-            {"\uD83D\uDDD1\uFE0F", "지우기", "는 보통 앱처럼, 남는 것 없음"},
+            {"\uD83D\uDDD1\uFE0F", "지우기", "는 보통 앱처럼. 받아만 두고 설치 안 한 업데이트 파일은 다운로드 폴더에 남아요"},
     };
 
     /** first = 처음 실행 (읽으면 다시 안 뜸, 다음에 키 링크·배터리 순서로) */

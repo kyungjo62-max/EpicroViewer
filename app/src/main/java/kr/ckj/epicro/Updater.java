@@ -367,9 +367,10 @@ public class Updater {
                 int st = status(dm, id);
                 boolean ok = st == android.app.DownloadManager.STATUS_SUCCESSFUL;
                 if (ok || st == android.app.DownloadManager.STATUS_FAILED) {
+                    boolean here = MainActivity.visible && !act.isFinishing() && !act.isDestroyed();
+                    if (here) prefs(act).edit().putLong("upd_dl_handled", id).apply(); // 지켜보기를 끝내기 전에 표시 (그 틈에 온 신호가 알림을 띄우지 않게)
                     pollingId = -1;
-                    if (MainActivity.visible && !act.isFinishing() && !act.isDestroyed()) {
-                        prefs(act).edit().putLong("upd_dl_handled", id).apply();
+                    if (here) {
                         cancelNotice(act); // 신호가 먼저 와서 알림이 떴으면 지움
                         openDownloaded(ok ? "epicro-" + shown(code) + ".apk" : "", url);
                     } else {
@@ -396,11 +397,11 @@ public class Updater {
     }
 
     /** 다 받음 (UpdateDownloadReceiver, 작업 스레드): 이 앱이 시작한 다운로드면 알림. 실패면 크롬으로 받기 알림 */
-    static void downloadFinished(android.content.Context c, long id) {
+    static synchronized void downloadFinished(android.content.Context c, long id) {
         android.content.SharedPreferences p = prefs(c);
         if (id != p.getLong("upd_dl_id", -1)) return; // 다른 다운로드
-        if (id == p.getLong("upd_dl_handled", -1)) return; // 이미 다운로드 목록을 열었거나 알림을 띄움
         if (MainActivity.visible && pollingId == id) return; // 앱을 보는 중: 지켜보던 쪽이 바로 다운로드 목록을 엶
+        if (id == p.getLong("upd_dl_handled", -1)) return; // 이미 다운로드 목록을 열었거나 알림을 띄움 (위 확인 뒤에 봐야 함: 지켜보던 쪽은 표시한 뒤 끝냄)
         int code = p.getInt("upd_dl_code", 0);
         String url = p.getString("upd_dl_url", null);
         android.app.DownloadManager dm = c.getSystemService(android.app.DownloadManager.class);

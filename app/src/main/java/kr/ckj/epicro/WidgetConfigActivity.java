@@ -6,7 +6,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.os.Bundle;
 
-/** 한 창짜리 위젯(2×2·2×1)을 놓을 때: 어느 창을 보여 줄지 고름 (창 1 / 창 2). 위젯을 길게 눌러 다시 고를 수도 있음 */
+/** 한 창짜리 위젯(2×2·2×1)을 놓을 때: 어느 창을 보여 줄지 고름 (켜진 창 중 위 창 / 아래 창, 사이트에 보이는 순서). 위젯을 길게 눌러 다시 고를 수도 있음 */
 public class WidgetConfigActivity extends Activity {
     private int widgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
 
@@ -24,7 +24,7 @@ public class WidgetConfigActivity extends Activity {
         int cur = getSharedPreferences("widget", MODE_PRIVATE).getInt("slot_" + widgetId, 0);
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("위젯에 보여 줄 창")
-                .setSingleChoiceItems(new String[]{"창 1", "창 2"}, cur, (d, which) -> {
+                .setSingleChoiceItems(new String[]{"위 창", "아래 창"}, cur, (d, which) -> {
                     getSharedPreferences("widget", MODE_PRIVATE).edit().putInt("slot_" + widgetId, which).apply();
                     WidgetProvider.refresh(this, true);
                     setResult(RESULT_OK, new Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId));
