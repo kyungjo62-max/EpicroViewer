@@ -289,7 +289,10 @@ public class PushService extends Service {
                 SharedPreferences sp = getSharedPreferences("webpush", MODE_PRIVATE);
                 String[] info = p.get("/api/push");
                 if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST VERIFY " + info[0]);
-                if (!"200".equals(info[0])) return; // 로그인 전이면 확인할 수 없음 (알림은 그대로 옴)
+                if (!"200".equals(info[0])) { // 로그인 전이면 확인할 수 없음 (알림은 그대로 옴)
+                    main.post(() -> lastVerify = 0); // 확인한 걸로 치지 않음: 로그인하면 10분 기다리지 않고 바로 확인·등록
+                    return;
+                }
                 JSONObject j = new JSONObject(info[1]);
                 if (!j.optBoolean("enabled", true)) return;
 
@@ -322,7 +325,7 @@ public class PushService extends Service {
                         removeOldInstalls(subs, mine, p);
                     }
                 }
-            } catch (Exception ignored) { return; }
+            } catch (Exception e) { main.post(() -> lastVerify = 0); return; } // 망 오류 등: 다음에 앱을 열 때 다시
         }
         if (reconnectNeeded) main.post(() -> { fails = 0; reconnect(0); });
         else { PushClient p = pc; String ep = p != null ? p.endpoint() : null; if (ep != null) ensureSubscribed(ep); }

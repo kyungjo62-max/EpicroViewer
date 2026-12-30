@@ -303,7 +303,7 @@ public class Updater {
                 }
                 boolean running = st == android.app.DownloadManager.STATUS_PENDING || st == android.app.DownloadManager.STATUS_RUNNING
                         || st == android.app.DownloadManager.STATUS_PAUSED;
-                if (running && p.getInt("upd_dl_code", 0) == code) { toast("이미 받는 중이에요"); return true; }
+                if (running && p.getInt("upd_dl_code", 0) == code) { showWaiting("이미 받는 중이에요"); return true; }
                 // 같은 버전을 이미 다 받아 둠 (받기 완료 알림을 안 누르고 앱을 다시 켠 경우 등): 다시 받지 않고 바로 다운로드 목록
                 if (st == android.app.DownloadManager.STATUS_SUCCESSFUL && p.getInt("upd_dl_code", 0) == code && fileThere(dm, prev)) {
                     openDownloaded("epicro-" + shown(code) + ".apk", url);
@@ -320,7 +320,7 @@ public class Updater {
                     .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "epicro-" + shown(code) + ".apk");
             long id = dm.enqueue(r);
             p.edit().putLong("upd_dl_id", id).putInt("upd_dl_code", code).putString("upd_dl_url", url).apply();
-            toast("받는 중이에요…");
+            showWaiting("받는 중이에요…");
             watchDownload(id, code, url);
             return true;
         } catch (Exception e) { return false; } // 다운로드 관리자가 꺼져 있는 등 → 크롬으로
@@ -370,6 +370,7 @@ public class Updater {
                     boolean here = MainActivity.visible && !act.isFinishing() && !act.isDestroyed();
                     if (here) prefs(act).edit().putLong("upd_dl_handled", id).apply(); // 지켜보기를 끝내기 전에 표시 (그 틈에 온 신호가 알림을 띄우지 않게)
                     pollingId = -1;
+                    hideWaiting(); // 다 받았는데 "받는 중이에요…"가 내 파일 위에 남아 있지 않게
                     if (here) {
                         cancelNotice(act); // 신호가 먼저 와서 알림이 떴으면 지움
                         openDownloaded(ok ? "epicro-" + shown(code) + ".apk" : "", url);
@@ -498,6 +499,14 @@ public class Updater {
             return b.toByteArray();
         }
     }
+
+    private Toast waiting; // 떠 있는 "받는 중" 문구 (다 받으면 바로 지움)
+
+    private void showWaiting(String m) {
+        main.post(() -> { hideWaiting(); waiting = Toast.makeText(act, m, Toast.LENGTH_LONG); waiting.show(); });
+    }
+
+    private void hideWaiting() { if (waiting != null) { waiting.cancel(); waiting = null; } }
 
     private void toast(String m) {
         main.post(() -> Toast.makeText(act, m, Toast.LENGTH_LONG).show());
