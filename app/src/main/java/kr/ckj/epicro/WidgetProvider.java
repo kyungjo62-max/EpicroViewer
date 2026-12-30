@@ -66,6 +66,8 @@ public class WidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context c, Intent i) {
+        ErrorLog.install(c);
+        if (i.getAction() != null && i.getAction().startsWith("android.appwidget.action.")) hasCache = null; // 위젯이 늘거나 줄었을 수 있음
         super.onReceive(c, i);
         if (ACT_REFRESH.equals(i.getAction())) {
             c.getSharedPreferences("widget", Context.MODE_PRIVATE).edit().remove("need_login").apply(); // ⟳ 는 직접 누른 것이니 다시 시도
@@ -85,9 +87,16 @@ public class WidgetProvider extends AppWidgetProvider {
         return ids == null ? new int[0] : ids;
     }
 
+    // 위젯이 있는지 기억 (화면 켜진 동안 1분마다 묻지 않게). 위젯을 놓거나 지우는 등 위젯 신호가 오면 다시 셈
+    private static volatile Boolean hasCache;
+
     static boolean hasWidgets(Context c) {
-        for (Class<?> cls : ALL) if (ids(c, cls).length > 0) return true;
-        return false;
+        Boolean b = hasCache;
+        if (b != null) return b;
+        boolean any = false;
+        for (Class<?> cls : ALL) if (ids(c, cls).length > 0) { any = true; break; }
+        hasCache = any;
+        return any;
     }
 
     // 갱신은 한 번에 하나씩, 너무 잦지 않게 (화면 켬·잠금 해제·분 신호가 한꺼번에 와도 한 번만)

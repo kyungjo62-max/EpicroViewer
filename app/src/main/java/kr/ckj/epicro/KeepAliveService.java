@@ -115,6 +115,7 @@ public class KeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        ErrorLog.install(this);
         createChannels(this);
         String act = intent != null ? intent.getAction() : null;
         if (ACT_STATE.equals(act)) {

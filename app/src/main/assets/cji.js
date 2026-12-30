@@ -1015,12 +1015,30 @@
     watchOffline();
   }, 3000);
 
+  // 사이트 원격 화면이 바뀌었는지: 이 앱이 빌려 쓰는 사이트 기능이 그대로 있는지 원격마다 한 번 확인해 앱에 알림
+  // (빠진 게 있으면 앱이 "사이트가 바뀌어 일부 기능이 안 될 수 있어요"를 한 번 띄움. 다 있으면 빈 값을 보내 기억을 지움)
+  var siteCheckedFor = null;
+  function checkSite(v) {
+    if (!v || !v.control || siteCheckedFor === v) return;
+    siteCheckedFor = v;
+    var miss = [];
+    if (typeof viewerClose !== 'function') miss.push('원격 끄기');
+    if (typeof viewerSend !== 'function') miss.push('키 보내기');
+    if (!('channel' in v)) miss.push('연결 확인');
+    if (typeof Set === 'undefined' || !(v.sticky instanceof Set) || typeof v.kbdBuild !== 'function') miss.push('사이트 자판');
+    if (typeof v.releaseAll !== 'function') miss.push('키 모두 떼기');
+    if (!document.querySelector('.viewer .viewer-close')) miss.push('끝내기 단추');
+    if (!document.querySelector('.viewer-kbd')) miss.push('자판 화면');
+    try { console.log('__ep:site:' + miss.join(',')); } catch (e) { }
+  }
+
   // 원격이 열리고 닫히거나 매크로 상태가 바뀌면 앱에 바로 알림 → 앱이 원격 상태를 다시 확인 (앱은 따로 15초마다 예비 확인)
   var lastRs = null;
   function remoteSignal(el) {
     var v = viewer(), s = (el ? '1' : '0') + (v ? 'v' : '');
     wrapClose(); // 사이트가 닫기 함수를 새로 만들었으면 다시 감쌈
     cleanStart(v);
+    checkSite(v);
     if (v && v.control) { var m = v.macro || {}; s += '|' + (v.key || '') + (m.boss ? 'b' : '') + (m.belt ? 'l' : '') + (m.war3 === false ? '' : 'w'); }
     if (s === lastRs) return;
     lastRs = s;
