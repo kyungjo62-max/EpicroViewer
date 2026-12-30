@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
         if (miss.equals(sp.getString("site_miss", null))) return;
         sp.edit().putString("site_miss", miss).apply();
         ErrorLog.note(this, "사이트 원격 화면이 바뀜: 없음 = " + miss, null);
-        Toast.makeText(this, "사이트가 바뀌어 앱의 일부 기능이 안 될 수 있어요 (" + miss.replace(",", ", ") + "). 앱 업데이트를 기다려 주세요", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "사이트가 바뀌어 일부 기능이 안 될 수 있어요: " + miss.replace(",", ", "), Toast.LENGTH_LONG).show(); // 토스트는 두 줄까지만 보임
     }
 
     /** 알림 버튼 → 원격 화면에 명령 (보스·벨트 시작/중지, 원격 끝내기) */
