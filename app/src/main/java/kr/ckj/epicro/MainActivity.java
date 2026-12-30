@@ -691,6 +691,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.SELFTEST && i.getBooleanExtra("old_preview", false)) { i.removeExtra("old_preview"); offerRemoveOld(true); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("obtrm_preview", false)) { i.removeExtra("obtrm_preview"); updater.askRemoveObtainium(true); }
         if (BuildConfig.SELFTEST && i.hasExtra("endremote_preview")) { int k = i.getIntExtra("endremote_preview", 0); i.removeExtra("endremote_preview"); showEndRemoteDialog(k, () -> { }); }
+        if (BuildConfig.SELFTEST && i.hasExtra("waiting_preview")) { boolean old = i.getBooleanExtra("waiting_preview", false); i.removeExtra("waiting_preview"); updater.waitingForTest(old); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("verify_preview", false)) { // 시험: 로그인 전 확인이 실패한 뒤, 곧 다시 확인하면 실제로 다시 확인하는지
             i.removeExtra("verify_preview");
             for (int t = 7000; t <= 11000; t += 4000) handler.postDelayed(() -> { android.util.Log.i("epicro", "SELFTEST VERIFY ask"); PushService.verify(this); }, t);

@@ -289,6 +289,13 @@ public class Updater {
     /** 시험 빌드에서만: 다운로드 관리자로 받기 → 알림 누르기 확인 */
     void downloadForTest(String url, int code) { if (BuildConfig.SELFTEST) startDownload(url, code); }
 
+    /** 시험 빌드에서만: 1.5초 만에 다 받은 상황. old = 고치기 전처럼 "받는 중" 문구를 안 지움 */
+    void waitingForTest(boolean old) {
+        if (!BuildConfig.SELFTEST) return;
+        showWaiting("받는 중이에요…");
+        main.postDelayed(() -> { if (!old) hideWaiting(); openDownloaded("epicro-v15.apk", null); }, 1500);
+    }
+
     /** 다운로드 관리자로 받기 시작. 같은 버전을 받는 중이면 그대로 두고, 예전에 받은 파일은 지우고 새로 받음 (227KB 라 금방) */
     private boolean downloadInApp(String url, int code) {
         try {
