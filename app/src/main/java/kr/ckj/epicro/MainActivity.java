@@ -88,7 +88,14 @@ public class MainActivity extends Activity {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         if (cm == null || Build.VERSION.SDK_INT < 24) return;
         qualityNetCb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onLost(android.net.Network n) { handler.post(() -> netOk = false); }
+
             @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
+                boolean ok = c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                handler.post(() -> {
+                    if (ok && !netOk && offlineView != null) { handler.removeCallbacks(offlineRetry); handler.postDelayed(offlineRetry, 800); } // 인터넷이 다시 됨 → 바로 불러옴
+                    netOk = ok;
+                });
                 // 돈 드는 망 = 휴대폰 통신망(LTE/5G) 또는 요금이 나가는 와이파이(다른 폰 핫스팟·와이파이 에그 등)
                 boolean cell = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)
                         || !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
@@ -102,6 +109,79 @@ public class MainActivity extends Activity {
             }
         };
         try { cm.registerDefaultNetworkCallback(qualityNetCb); } catch (Exception ignored) { qualityNetCb = null; }
+    }
+
+    // ---- 못 불러왔을 때 (인터넷 없음·사이트 멈춤): 웹 엔진의 오류 화면 대신 안내를 덮고, 다시 되면 저절로 불러옴 ----
+    private android.view.View offlineView;
+    private android.widget.TextView offlineTitle, offlineText;
+    private boolean netOk = false;
+    private long loadFailedAt = 0; // 마지막으로 실패한 때 (오류 화면도 "다 불러옴"으로 오므로 구별)
+    private static final long OFFLINE_RETRY_MS = 20_000L;
+
+    private final Runnable offlineRetry = new Runnable() {
+        @Override public void run() {
+            handler.removeCallbacks(this);
+            if (offlineView == null || web == null || inBackground) return; // 안 보는 동안은 쉼 (돌아오면 바로 다시)
+            loadFailedAt = 0;
+            offlineText.setText("다시 불러오는 중이에요…");
+            web.reload();
+            handler.postDelayed(this, 60_000L); // 답이 없을 때 대비 (실패하면 showOffline 이 20초 뒤로 다시 잡음)
+        }
+    };
+
+    private void showOffline() {
+        if (!alive()) return;
+        loadFailedAt = SystemClock.elapsedRealtime();
+        handler.removeCallbacks(offlineRetry);
+        handler.postDelayed(offlineRetry, OFFLINE_RETRY_MS);
+        if (offlineView == null) {
+            float dp = getResources().getDisplayMetrics().density;
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setGravity(android.view.Gravity.CENTER);
+            box.setBackgroundColor(0xFFFFFFFF);
+            box.setClickable(true); // 뒤의 오류 화면이 눌리지 않게
+            int pad = (int) (28 * dp);
+            box.setPadding(pad, pad, pad, pad);
+            offlineTitle = new android.widget.TextView(this);
+            offlineTitle.setTextSize(19);
+            offlineTitle.setTextColor(0xFF222222);
+            offlineTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            offlineTitle.setGravity(android.view.Gravity.CENTER);
+            offlineText = new android.widget.TextView(this);
+            offlineText.setTextSize(15);
+            offlineText.setTextColor(0xFF666666);
+            offlineText.setGravity(android.view.Gravity.CENTER);
+            offlineText.setPadding(0, (int) (10 * dp), 0, (int) (20 * dp));
+            android.widget.Button again = new android.widget.Button(this);
+            again.setText("다시 시도");
+            again.setOnClickListener(v -> offlineRetry.run());
+            box.addView(offlineTitle);
+            box.addView(offlineText);
+            box.addView(again, new android.widget.LinearLayout.LayoutParams(-2, -2));
+            addContentView(box, new android.view.ViewGroup.LayoutParams(-1, -1));
+            offlineView = box;
+        }
+        if (hasInternet()) {
+            offlineTitle.setText("epicro 사이트에 연결할 수 없어요");
+            offlineText.setText("사이트가 잠시 멈췄거나 연결이 불안정해요.\n20초마다 저절로 다시 불러와요.");
+        } else {
+            offlineTitle.setText("인터넷에 연결되어 있지 않아요");
+            offlineText.setText("와이파이나 모바일 데이터를 확인해 주세요.\n연결되면 저절로 다시 불러와요.");
+        }
+    }
+
+    private void hideOffline() {
+        if (offlineView == null) return;
+        handler.removeCallbacks(offlineRetry);
+        if (offlineView.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) offlineView.getParent()).removeView(offlineView);
+        offlineView = null;
+    }
+
+    private boolean hasInternet() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        android.net.NetworkCapabilities c = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+        return c != null && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
     private void applyCji() {
@@ -325,6 +405,7 @@ public class MainActivity extends Activity {
     private void setupWebView() {
         web = new WebView(this);
         setContentView(web);
+        offlineView = null; // 화면을 새로 만들면 같이 사라짐
         watchNetwork();
         // 화면이 안 보여도 웹 엔진 우선순위를 낮추지 않음 (백그라운드에서 얼려지거나 종료되어 원격 끊김 방지)
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
@@ -405,10 +486,17 @@ public class MainActivity extends Activity {
                 return true;
             }
 
+            /** 화면 자체를 못 불러옴 (인터넷 없음·사이트에 안 닿음) */
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
+                if (view == web && req.isForMainFrame() && HOST.equals(req.getUrl().getHost())) showOffline();
+            }
+
             /** 로그인 정보가 없으면 사이트가 "운영 종료" 화면(410)을 줌 → 저장된 키 링크가 있어도 키 링크 창을 띄움 */
             @Override
             public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceResponse res) {
                 if (view != web || !req.isForMainFrame() || res == null) return;
+                if (res.getStatusCode() >= 500 && HOST.equals(req.getUrl().getHost())) { showOffline(); return; } // 사이트 서버가 멈춤
                 if (res.getStatusCode() != 410 && res.getStatusCode() != 401) return;
                 if (!HOST.equals(req.getUrl().getHost())) return;
                 if (BuildConfig.SELFTEST && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("test_loggedin", false)) return;
@@ -445,6 +533,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
+                if (view == web && (loadFailedAt == 0 || SystemClock.elapsedRealtime() - loadFailedAt > 1500)) hideOffline(); // 제대로 불러옴
                 view.evaluateJavascript(JS_APP_CSS, null);
                 applyKbdLayout();
                 applyCji();
@@ -732,6 +821,11 @@ public class MainActivity extends Activity {
             ap.edit().putBoolean("enabled", false).apply(); PushService.disable(this);
             ap.edit().putBoolean("enabled", true).apply(); PushService.verify(this);
         }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("logout_remote", false)) { // 시험: 원격 중에 로그아웃을 누름
+            i.removeExtra("logout_remote");
+            remoteOn = true; askLogout();
+            handler.postDelayed(() -> android.util.Log.i("epicro", "SELFTEST LOGOUT REMOTE remoteOn=" + remoteOn), 7000);
+        }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("intro_preview", false)) { i.removeExtra("intro_preview"); showIntro(false); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("logout_preview", false)) { i.removeExtra("logout_preview"); 
             PushClient.testOld410 = i.getBooleanExtra("logout_old", false);
@@ -801,11 +895,17 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("로그아웃할까요?")
                 .setMessage("로그인 정보와 알림 등록을 지워요. 키 링크는 남아 있어서 다음에 [열기]만 누르면 돼요.\n\n"
-                        + "키 링크도 지우면 다시 들어올 때 링크를 새로 붙여 넣어야 해요. 링크를 따로 적어 뒀을 때만 지우세요.")
-                .setPositiveButton("로그아웃만", (d, w) -> logout(false))
+                        + "키 링크도 지우면 다시 들어올 때 링크를 새로 붙여 넣어야 해요. 링크를 따로 적어 뒀을 때만 지우세요."
+                        + (remoteOn ? "\n\n지금 켜져 있는 원격은 꺼져요." : ""))
+                .setPositiveButton("로그아웃만", (d, w) -> endRemoteAndLogout(false))
                 .setNegativeButton("취소", null)
-                .setNeutralButton("키 링크도 지우기", (d, w) -> logout(true))
+                .setNeutralButton("키 링크도 지우기", (d, w) -> endRemoteAndLogout(true))
                 .show();
+    }
+
+    /** 원격 중이면 눌린 키를 떼고 원격을 끝낸 뒤 로그아웃 ([취소]하면 원격은 그대로) */
+    private void endRemoteAndLogout(boolean wipeLink) {
+        if (remoteOn) endRemoteThen(() -> logout(wipeLink)); else logout(wipeLink);
     }
 
     private void logout(boolean wipeLink) {
@@ -917,10 +1017,9 @@ public class MainActivity extends Activity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         switch (item.getItemId()) {
-            case 1: if (!confirmEndRemote(END_REFRESH, () -> web.reload())) web.reload(); return true;
+            case 1: if (!confirmEndRemote(END_REFRESH, () -> web.reload())) { loadFailedAt = 0; web.reload(); } return true;
             case 4: if (!confirmEndRemote(END_RELOGIN, this::askJoinUrl)) askJoinUrl(); return true;
             case 5:
-                if (confirmEndRemote(END_LOGOUT, () -> onOptionsItemSelected(item))) return true;
                 askLogout();
                 return true;
             case 6: updater.check(true); return true;
@@ -1167,9 +1266,9 @@ public class MainActivity extends Activity {
         else super.onBackPressed(); // 앱을 나감 (원격 중이면 백그라운드에서 이어짐)
     }
 
-    // ── 원격 중에 원격을 끊는 동작(새로고침·뒤로 가기·다시 로그인·로그아웃): 먼저 묻고, 키를 모두 뗀 뒤 정상 종료하고 진행 ──
-    private static final int END_REFRESH = 0, END_BACK = 1, END_RELOGIN = 2, END_LOGOUT = 3;
-    private static final String[] END_WHAT = {"새로고침하면", "", "다시 로그인하면", "로그아웃하면"};
+    // ── 원격 중에 원격을 끊는 동작(새로고침·뒤로 가기·다시 로그인. 로그아웃은 askLogout 이 한 번에 물음): 먼저 묻고, 키를 모두 뗀 뒤 정상 종료하고 진행 ──
+    private static final int END_REFRESH = 0, END_BACK = 1, END_RELOGIN = 2;
+    private static final String[] END_WHAT = {"새로고침하면", "", "다시 로그인하면"};
 
     /** 원격 중이면 묻는 창을 띄우고 true (then 은 원격을 끝낸 뒤 실행). 원격이 아니면 false → 부른 쪽이 바로 진행 */
     private boolean confirmEndRemote(int kind, Runnable then) {
@@ -1221,7 +1320,8 @@ public class MainActivity extends Activity {
         handler.postDelayed(updTick, 3600_000L);
         checkAlertsOnResume();
         // 원격 꺼진 상태로 일정 시간 이상 쉬다 돌아오면 무조건 새로고침
-        if (!remoteOn && away > STALE_MS && hasJoinUrl() && pendingRemote == null) web.reload();
+        if (offlineView != null) handler.post(offlineRetry); // 못 불러온 채 나갔다 옴 → 바로 다시
+        else if (!remoteOn && away > STALE_MS && hasJoinUrl() && pendingRemote == null) web.reload();
         else if (wasPaused && !remoteOn) // 잠깐 나갔다 옴: 화면은 그대로, 상태만 바로 다시 받음 (사이트 함수)
             web.evaluateJavascript("try{typeof loadDevices==='function'&&loggedIn&&loadDevices().catch(function(){})}catch(e){}", null);
         pushQualityState(); // 돌아오면 원래 화질
