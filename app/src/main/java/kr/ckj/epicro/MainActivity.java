@@ -830,7 +830,7 @@ public class MainActivity extends Activity {
         }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("logout_remote", false)) { // 시험: 원격 중에 로그아웃을 누름
             i.removeExtra("logout_remote");
-            remoteOn = true; askLogout();
+            handler.postDelayed(() -> { remoteOn = true; askLogout(); }, 2000); // 화면이 다시 뜨며 원격 상태를 확인한 뒤에
             handler.postDelayed(() -> android.util.Log.i("epicro", "SELFTEST LOGOUT REMOTE remoteOn=" + remoteOn), 7000);
         }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("intro_preview", false)) { i.removeExtra("intro_preview"); showIntro(false); }
