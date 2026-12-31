@@ -1,11 +1,148 @@
 name: Crash test (emulator)
+
 on:
   workflow_dispatch:
+
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - run: |
-          U="Mozilla/5.0 (Linux; Android 14; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
-          echo "== HOME"; curl -s -A "$U" -D - https://epicro.kr/ | head -c 3500; echo
-          for p in /api/push /api/devices /api/me /join/test; do echo "== $p"; curl -s -A "$U" -H "X-Epicro: 1" -D - "https://epicro.kr$p" | head -c 700; echo; done
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          gradle-version: '8.14.3'
+      # 천지인 스크립트(cji.js)를 줄여서 넣음 (49KB → 약 30KB, 저장소 원본은 그대로). 안 되면 원본 그대로 빌드
+      - run: npx --yes terser@5.51.4 app/src/main/assets/cji.js -c -m -o app/src/main/assets/cji.js && ls -l app/src/main/assets/cji.js || echo "::warning::cji.js 줄이기 건너뜀"
+      # 배포와 같은 빌드(시험 기능 없음)도 줄이기 설정에서 문제없이 만들어지는지, 크기는 얼마인지
+      - run: gradle :app:assembleRelease && cp app/build/outputs/apk/release/*.apk plain.apk && ls -l plain.apk && unzip -l plain.apk | grep -E "classes.*dex|publicsuffix|kotlin_builtins|cji.js|ic_launcher" || true
+      - run: gradle :app:assembleRelease -Pselftest=1
+      - run: ls -l app/build/outputs/apk/release/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          profile: pixel_6
+          script: |
+            curl -sL -o old.apk https://github.com/kyungjo62-max/EpicroViewer/releases/download/v56/epicro.apk && adb install old.apk && echo "OLD APP INSTALLED" || true
+            adb install -r app/build/outputs/apk/release/*.apk
+            adb shell pm grant kr.ckj.epicroviewer android.permission.POST_NOTIFICATIONS || true
+            adb shell dumpsys deviceidle whitelist +kr.ckj.epicroviewer || true
+            echo "===== V25 SETUP ====="; adb root; sleep 3; adb wait-for-device; adb shell am force-stop kr.ckj.epicroviewer; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez setup_preview true; sleep 6; adb shell am force-stop kr.ckj.epicroviewer; sleep 1
+            echo "===== REG NOTICE (first open) ====="; adb shell monkey -p kr.ckj.epicroviewer -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 9; adb exec-out screencap -p > reg.png; adb shell uiautomator dump /sdcard/r1.xml >/dev/null; adb shell cat /sdcard/r1.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -12 || true
+            adb shell input keyevent 4; sleep 1; adb shell uiautomator dump /sdcard/r2.xml >/dev/null; echo "after back (still shown = 1) $(adb shell cat /sdcard/r2.xml | grep -c '폰 등록이 필요해져요')"
+            B=$(adb shell cat /sdcard/r1.xml | grep -o 'text="오픈채팅 열기"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 5; echo "chat opened $(adb shell dumpsys activity activities | grep -E 'dat=https://open.kakao.com' | head -1)"
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell monkey -p kr.ckj.epicroviewer -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 8; adb shell uiautomator dump /sdcard/r3.xml >/dev/null; echo "second open (should be 0) $(adb shell cat /sdcard/r3.xml | grep -c '폰 등록이 필요해져요')"
+            echo "===== REG NOTICE BEGIN ====="; base64 -w 1500 reg.png | sed 's/^/B64reg:/'; echo "===== REG NOTICE END ====="
+            echo "===== INTRO MENU ====="; adb shell am force-stop kr.ckj.epicroviewer; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez intro_preview true >/dev/null; sleep 6; adb exec-out screencap -p > in1.png; adb shell input swipe 540 1700 540 700 300; sleep 2; adb exec-out screencap -p > in2.png; adb shell uiautomator dump /sdcard/in.xml >/dev/null; adb shell cat /sdcard/in.xml | grep -o '오픈채팅에서 신청' | head -1 || true
+            echo "===== MENU ====="; adb shell am force-stop kr.ckj.epicroviewer; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity >/dev/null; sleep 8; adb shell input keyevent 82; sleep 2; adb exec-out screencap -p > mn1.png; adb shell uiautomator dump /sdcard/mn.xml >/dev/null; adb shell cat /sdcard/mn.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -14 || true
+            B=$(adb shell cat /sdcard/mn.xml | grep -o 'text="폰 등록 신청"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; adb exec-out screencap -p > mn2.png; adb shell uiautomator dump /sdcard/mn2.xml >/dev/null; echo "menu dialog (should be 1) $(adb shell cat /sdcard/mn2.xml | grep -c '폰 등록이 필요해져요')"; adb shell input keyevent 4; sleep 2; adb shell uiautomator dump /sdcard/mn3.xml >/dev/null; echo "after back (should be 0) $(adb shell cat /sdcard/mn3.xml | grep -c '폰 등록이 필요해져요')"
+            for f in in1 mn1 mn2; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
+            echo "===== USED COMMAND ====="; adb shell am force-stop kr.ckj.epicroviewer; adb logcat -c; adb shell am start -W -a android.intent.action.VIEW -d epicro-widget://1/x -f 0x30020000 -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es widget_remote_key dev1:0 >/dev/null; sleep 6; adb shell input keyevent 3; sleep 3; adb shell 'kill -9 $(pidof kr.ckj.epicroviewer)'; sleep 4; adb shell monkey -p kr.ckj.epicroviewer -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6
+            adb shell input keyevent 3; sleep 3; adb shell 'kill -9 $(pidof kr.ckj.epicroviewer)'; sleep 4; echo "new click after kill"; adb shell am start -W -a android.intent.action.VIEW -d epicro-widget://1/x -f 0x30020000 -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es widget_remote_key dev2:0 >/dev/null; sleep 5; adb logcat -d | grep "SELFTEST INTENT" || true
+            echo "===== TOGGLE old ====="; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez toggle_preview true >/dev/null; sleep 9; echo "service alive $(adb shell dumpsys activity services kr.ckj.epicroviewer | grep -c 'ServiceRecord.*PushService')"
+            echo "===== TOGGLE new ====="; adb shell am force-stop kr.ckj.epicroviewer; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity >/dev/null; sleep 9; echo "before $(adb shell dumpsys activity services kr.ckj.epicroviewer | grep -c 'ServiceRecord.*PushService')"; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez toggle_preview false >/dev/null; sleep 9; echo "service alive $(adb shell dumpsys activity services kr.ckj.epicroviewer | grep -c 'ServiceRecord.*PushService')"
+            echo "===== LOGOUT ====="; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez logout_preview true >/dev/null; sleep 13; adb logcat -d | grep "SELFTEST LOGOUT" || true; echo "===== V25 CRASH ====="; adb logcat -d -b crash | tail -40 || true
+            echo "===== LOGGED OUT OPEN ====="; adb shell am force-stop kr.ckj.epicroviewer; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez setup_preview true --ez test_out true >/dev/null; sleep 6; adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity >/dev/null; sleep 9; adb exec-out screencap -p > jo1.png; adb shell uiautomator dump /sdcard/j1.xml >/dev/null; echo "J1 open (should be 1) $(adb shell cat /sdcard/j1.xml | grep -o 'text="키 링크 입력"' | wc -l)"; adb shell cat /sdcard/j1.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -8 || true
+            B=$(adb shell cat /sdcard/j1.xml | grep -o 'text="열기"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; adb exec-out screencap -p > jo2.png; sleep 5; adb shell uiautomator dump /sdcard/j2.xml >/dev/null; echo "J2 bad link asks again (should be 1) $(adb shell cat /sdcard/j2.xml | grep -o 'text="키 링크 입력"' | wc -l)"
+            B=$(adb shell cat /sdcard/j2.xml | grep -o 'text="닫기"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; adb shell uiautomator dump /sdcard/j3.xml >/dev/null; echo "J3 closed (should be 0) $(adb shell cat /sdcard/j3.xml | grep -o 'text="키 링크 입력"' | wc -l) app $(adb shell dumpsys activity activities | grep topResumedActivity | grep -c epicroviewer)"
+            adb shell input keyevent 3; sleep 2; adb shell am force-stop kr.ckj.epicroviewer; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity >/dev/null; sleep 9; adb shell uiautomator dump /sdcard/j4.xml >/dev/null; echo "J4 reopen (should be 1) $(adb shell cat /sdcard/j4.xml | grep -o 'text="키 링크 입력"' | wc -l)"
+            for O in true false; do echo "===== LOGOUT old=$O ====="; adb shell am force-stop kr.ckj.epicroviewer; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez logout_preview true --ez logout_old $O >/dev/null; sleep 22; adb logcat -d | grep -E "SELFTEST (WIDGET|PROBLEM|PUSH endpoint|LOGOUT)" || true; echo "noti $(adb shell dumpsys notification --noredact | grep 'android.title' | grep -c '확인 필요')"; done
+            adb shell uiautomator dump /sdcard/j5.xml >/dev/null; B=$(adb shell cat /sdcard/j5.xml | grep -o 'text="닫기"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; adb shell uiautomator dump /sdcard/j6.xml >/dev/null; echo "J6 one dialog only (should be 0) $(adb shell cat /sdcard/j6.xml | grep -o 'text="키 링크 입력"' | wc -l)"
+            for f in jo1 jo2; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
+            adb unroot; sleep 3; adb wait-for-device; adb shell pm clear kr.ckj.epicroviewer >/dev/null; adb shell pm grant kr.ckj.epicroviewer android.permission.POST_NOTIFICATIONS || true
+            adb logcat -c
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity
+            sleep 25
+            adb exec-out screencap -p > intro.png || true
+            echo "===== LOGIN WARNING BEFORE KEY LINK (should be 0) ====="; adb shell dumpsys notification --noredact | grep "android.title" | grep -c "확인 필요" || true
+            echo "===== CRASH LOG ====="; adb logcat -d -b crash || true
+            echo "===== APP LOG ====="; adb logcat -d | grep -E "AndroidRuntime|FATAL|kr.ckj.epicro|epicro" | tail -120 || true
+            echo "===== TOP ACTIVITY ====="; adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
+            adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez widget_preview true
+            sleep 8
+            adb exec-out screencap -p > widget.png || true
+            echo "===== PNG BEGIN ====="; base64 -w 1500 widget.png | sed 's/^/B64:/'; echo "===== PNG END ====="
+            echo "===== KEEPALIVE NOTI ====="; adb shell dumpsys notification --noredact | grep -A40 -E "pkg=kr.ckj.epicro.*keepalive_v2|keepalive_v2.*pkg=kr" | grep -E "actions=|android.title|android.text|\[[0-9]\] \"" | head -12 || true
+            echo "===== REMOTE END NOTI ====="; adb shell dumpsys notification --noredact | grep -A30 -E "remote_alert_v2" | grep -E "android.title|android.text|contentIntent" | head -4 || true
+            echo "===== PREVIEW LOG ====="; adb logcat -d | grep -E "widget preview|epicro.*Exception|SECURESTORE|SELFTEST" | head -20 || true
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez update_preview true; sleep 3
+            adb exec-out screencap -p > update.png || true
+            for f in intro update; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null; B=$(adb shell cat /sdcard/ui.xml | grep -o 'text="업데이트"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 6; echo "===== AFTER UPDATE TAP ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity" || true; else echo "UPDATE BUTTON NOT FOUND"; fi
+            echo "===== IN-APP DOWNLOAD ====="; adb shell am force-stop kr.ckj.epicroviewer; sleep 1
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es upddl_url https://github.com/kyungjo62-max/EpicroViewer/releases/download/v71/epicro.apk --ei upddl_code 71
+            for i in $(seq 1 40); do adb shell ls -l /sdcard/Download/ 2>/dev/null | grep -q "epicro-v15.apk" && break; sleep 2; done; sleep 4; adb shell ls -l /sdcard/Download/ || true
+            sleep 4; echo "===== AUTO OPEN ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell uiautomator dump /sdcard/ui2.xml >/dev/null; adb shell cat /sdcard/ui2.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -12; adb exec-out screencap -p > dllist.png || true
+            echo "===== NOTI WHILE IN APP (should be none) ====="; adb shell dumpsys notification --noredact | grep -c "받기 완료" || true
+            B=$(adb shell cat /sdcard/ui2.xml 2>/dev/null | grep -o 'text="epicro-v15.apk"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 6; echo "===== AFTER FILE TAP ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell uiautomator dump /sdcard/ui3.xml >/dev/null; adb shell cat /sdcard/ui3.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -8; adb exec-out screencap -p > dltap.png; else echo "FILE NOT FOUND IN LIST"; fi
+            B=$(adb shell cat /sdcard/ui3.xml 2>/dev/null | grep -o 'text="Settings"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 4; adb shell uiautomator dump /sdcard/ui4.xml >/dev/null; echo "===== SOURCE SETTING ====="; adb shell cat /sdcard/ui4.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -6; fi
+            B=$(adb shell cat /sdcard/ui4.xml 2>/dev/null | grep -o 'text="Allow from this source"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 5; echo "===== AFTER ALLOW ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell uiautomator dump /sdcard/ui5.xml >/dev/null; adb shell cat /sdcard/ui5.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -8; adb exec-out screencap -p > dlok.png; fi
+            for f in dllist dltap dlok; do if [ -f $f.png ]; then echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; fi; done
+            adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1
+            adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es upddl_url https://github.com/kyungjo62-max/EpicroViewer/releases/download/v72/epicro.apk --ei upddl_code 72; sleep 0.3; adb shell input keyevent 3; sleep 10
+            echo "===== LEFT APP: MY NOTI ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell dumpsys notification --noredact | grep -B2 -A40 "id=10 " | grep -E "android.title|android.text" | head -2 || true; adb shell ls -l /sdcard/Download/ || true
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es upddl_url https://github.com/kyungjo62-max/EpicroViewer/releases/download/v72/epicro.apk --ei upddl_code 72; sleep 6
+            echo "===== SECOND PRESS ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell ls -l /sdcard/Download/ || true
+            adb shell input keyevent 4; sleep 1; adb shell input keyevent 3; sleep 1
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity; sleep 5; echo "===== CLEANUP AFTER INSTALL (should be empty) ====="; adb shell ls -l /sdcard/Download/ || true
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez upd_ask true; sleep 6; echo "===== ASK FROM NOTI ====="; adb shell dumpsys activity activities | grep -E "topResumedActivity"; adb shell uiautomator dump /sdcard/ui6.xml >/dev/null; adb shell cat /sdcard/ui6.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -6; adb shell input keyevent 4; sleep 1
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity; sleep 4
+            adb shell uiautomator dump /sdcard/e0.xml >/dev/null; B=$(adb shell cat /sdcard/e0.xml | grep -o 'text="확인했어요"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; fi
+            adb shell input keyevent 4; sleep 1; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --es site_preview "'키 보내기,사이트 자판'"; sleep 1; adb exec-out screencap -p > site.png || true
+            for f in site; do if [ -f $f.png ]; then echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; fi; done
+            echo "===== OLD APP NOTI ====="; adb shell dumpsys notification --noredact | grep -A30 "id=9 " | grep -E "android.title|android.text" | head -3 || true
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez old_preview true; sleep 3
+            adb exec-out screencap -p > old.png || true
+            echo "===== old BEGIN ====="; base64 -w 1500 old.png | sed "s/^/B64old:/"; echo "===== old END ====="
+            curl -sL -o obt.apk https://github.com/ImranR98/Obtainium/releases/latest/download/app-x86_64-release.apk && adb install obt.apk && echo "OBTAINIUM INSTALLED" || echo "OBTAINIUM INSTALL FAILED"
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null; B=$(adb shell cat /sdcard/ui.xml | grep -o 'text="Wait"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; fi
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez obtrm_preview true; sleep 5
+            adb exec-out screencap -p > obtrm.png || true
+            echo "===== obtrm BEGIN ====="; base64 -w 1500 obtrm.png | sed "s/^/B64obtrm:/"; echo "===== obtrm END ====="
+            echo "===== TASKS ====="; adb shell dumpsys activity activities | grep -E "Task id|topResumedActivity|\* Hist" | head -12 || true
+            adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez updnoti_preview true; sleep 4
+            echo "===== UPDATE NOTI ====="; adb shell dumpsys notification --noredact | grep -B2 -A40 "id=10 " | grep -E "android.title|android.text|android.bigText|contentIntent" | head -5 || true
+            adb logcat -d | grep -E "SELFTEST releases" | head -6 || true
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null; B=$(adb shell cat /sdcard/ui.xml | grep -o 'text="Wait"[^>]*' | grep -o 'bounds="[^"]*"' | head -1 | tr -cs '0-9' ' '); set -- $B; if [ -n "$4" ]; then adb shell input tap $(( ($1+$3)/2 )) $(( ($2+$4)/2 )); sleep 2; fi
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ei endremote_preview 1; sleep 5
+            adb exec-out screencap -p > end1.png || true
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ei endremote_preview 0; sleep 5
+            adb exec-out screencap -p > end0.png || true
+            for f in end1 end0; do echo "===== $f BEGIN ====="; base64 -w 1500 $f.png | sed "s/^/B64$f:/"; echo "===== $f END ====="; done
+            adb shell input keyevent 3; sleep 2; adb shell input swipe 540 2000 540 500 300; sleep 3
+            adb exec-out screencap -p > home.png || true
+            echo "===== home BEGIN ====="; base64 -w 1500 home.png | sed "s/^/B64home:/"; echo "===== home END ====="
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez bgend_preview true; sleep 5; adb shell input keyevent 3; sleep 16
+            echo "===== BG END (REMOTE ENDED should be 1 line) ====="; adb logcat -d | grep -E "SELFTEST (BGEND|REMOTE ENDED)" || true; adb shell dumpsys activity services kr.ckj.epicroviewer | grep -E "ServiceRecord" || true
+            for o in true false; do adb shell am force-stop com.google.android.documentsui; adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity; sleep 12; adb shell am start -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez waiting_preview $o; sleep 1; for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do adb exec-out screencap -p > w$o$n.png; echo "WAIT $o $n $(date +%s.%N | cut -c1-14) $(adb shell dumpsys activity activities | grep -m1 topResumedActivity | grep -o '[A-Za-z]*Activity t[0-9]*')"; done; sleep 3; done
+            for o in true false; do for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo "===== w$o$n BEGIN ====="; base64 -w 1500 w$o$n.png | sed "s/^/B64w$o$n:/"; echo "===== END ====="; done; done
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez verify_preview true; sleep 16
+            echo "===== VERIFY (each ask should be followed by a code) ====="; adb logcat -d | grep -E "SELFTEST VERIFY" || true
+            echo "===== PACKAGES ====="; adb shell pm list packages | grep -E "kr.ckj" || true
+            echo "===== LATE CRASH LOG ====="; adb logcat -d -b crash || true; adb logcat -d | grep -E "SELFTEST|AndroidRuntime|publicsuffix|PublicSuffix" | tail -10 || true
+            echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicroviewer | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: screens
+          path: |
+            widget.png
+            intro.png
+            update.png
+          if-no-files-found: ignore

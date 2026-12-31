@@ -128,7 +128,7 @@ public class WidgetProvider extends AppWidgetProvider {
                 boolean stale = false;
                 try {
                     String[] r = new PushClient(c).get("/api/devices");
-                    if ("401".equals(r[0]) || "403".equals(r[0])) {
+                    if (PushClient.loggedOut(r[0])) {
                         sp.edit().putBoolean("need_login", true).apply();
                         msg = "로그인이 풀렸습니다 — 앱을 열어 다시 로그인해 주세요";
                     } else if ("200".equals(r[0])) {

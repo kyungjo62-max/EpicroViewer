@@ -405,6 +405,22 @@ public class MainActivity extends Activity {
                 return true;
             }
 
+            /** 로그인 정보가 없으면 사이트가 "운영 종료" 화면(410)을 줌 → 저장된 키 링크가 있어도 키 링크 창을 띄움 */
+            @Override
+            public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceResponse res) {
+                if (view != web || !req.isForMainFrame() || res == null) return;
+                if (res.getStatusCode() != 410 && res.getStatusCode() != 401) return;
+                if (!HOST.equals(req.getUrl().getHost())) return;
+                if (BuildConfig.SELFTEST && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("test_loggedin", false)) return;
+                String path = req.getUrl().getPath();
+                boolean badLink = path != null && path.startsWith("/join/"); // 방금 넣은 키 링크가 안 됨
+                handler.post(() -> {
+                    if (!alive()) return;
+                    if (badLink) Toast.makeText(MainActivity.this, "이 키 링크로는 들어갈 수 없어요. 새 링크인지 확인해 주세요", Toast.LENGTH_LONG).show();
+                    askJoinUrl();
+                });
+            }
+
             /** 어떤 경로로든(리다이렉트 등) epicro 밖 주소가 앱 안에서 열리면 멈추고 브라우저로 넘김 */
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
@@ -706,7 +722,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.SELFTEST && i.getBooleanExtra("setup_preview", false)) { // 시험: 이미 쓰던 사람처럼 (안내 읽음 + 키 링크 있음)
             i.removeExtra("setup_preview");
             SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-            sp.edit().putInt("intro_ver", INTRO_VER).putBoolean("battery_asked", true).putLong("old_asked", System.currentTimeMillis()).remove("reg_notice").commit();
+            sp.edit().putInt("intro_ver", INTRO_VER).putBoolean("battery_asked", true).putLong("old_asked", System.currentTimeMillis()).remove("reg_notice").putBoolean("test_loggedin", !i.getBooleanExtra("test_out", false)).commit();
             SecureStore.put(sp, KEY_JOIN, "https://epicro.kr/join/test");
             android.util.Log.i("epicro", "SELFTEST SETUP token=" + token(this));
         }
@@ -718,6 +734,11 @@ public class MainActivity extends Activity {
         }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("intro_preview", false)) { i.removeExtra("intro_preview"); showIntro(false); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("logout_preview", false)) { i.removeExtra("logout_preview"); 
+            PushClient.testOld410 = i.getBooleanExtra("logout_old", false);
+            try { // 시험: 진짜 푸시 서버에서 주소를 받아 사이트 등록까지 가게
+                getSharedPreferences("webpush", MODE_PRIVATE).edit().putString("vapid", WebPushCrypto.b64u(WebPushCrypto.raw(WebPushCrypto.newKeys().getPublic()))).apply();
+            } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST vapid " + e); }
+            new Thread(() -> { try { String c = new PushClient(this).get("/api/devices")[0]; android.util.Log.i("epicro", "SELFTEST WIDGET code=" + c + " loggedOut=" + PushClient.loggedOut(c)); } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST WIDGET " + e); } }).start();
             web.evaluateJavascript("window.__mark=1", null); // 시험: 로그아웃 뒤 화면을 새로 불러왔으면 이 표시가 사라짐
             logout();
             handler.postDelayed(() -> web.evaluateJavascript("''+window.__mark+' '+location.href", r -> android.util.Log.i("epicro", "SELFTEST LOGOUT mark=" + r)), 9000); }
@@ -800,7 +821,8 @@ public class MainActivity extends Activity {
     /** 아직 안 읽었으면 띄움 (단추를 눌러야 읽은 것). 원격을 켜는 중·보는 중이면 다음에 앱을 켤 때. force = 메뉴 [폰 등록 신청] */
     private boolean showRegNotice(boolean force) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (!force && (p.getBoolean("reg_notice", false) || remoteOn || pendingRemote != null)) return false;
+        if (!force && (p.getBoolean("reg_notice", false) || remoteOn || pendingRemote != null
+                || (joinDialog != null && joinDialog.isShowing()))) return false;
         new AlertDialog.Builder(this)
                 .setTitle("폰 등록이 필요해져요")
                 .setMessage("구글이 2027년부터 스토어 밖에서 받는 앱은 등록된 폰에만 설치되게 바꿔요. 한국 날짜는 아직 안 나왔어요.\n\n"
@@ -821,7 +843,10 @@ public class MainActivity extends Activity {
         return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_JOIN, null) != null; // 있는지만 (풀 필요 없음)
     }
 
+    private AlertDialog joinDialog;
+
     private void askJoinUrl() {
+        if (joinDialog != null && joinDialog.isShowing()) return; // 이미 떠 있음 (로그아웃 → 화면 새로 불러옴 → 또 부름)
         final EditText input = new EditText(this);
         input.setHint("https://epicro.kr/join/...");
         input.setSingleLine(true);
@@ -829,12 +854,13 @@ public class MainActivity extends Activity {
         String saved = SecureStore.get(p, KEY_JOIN); // 키 링크는 암호화해 저장
         if (saved != null) input.setText(saved);
 
-        new AlertDialog.Builder(this)
+        joinDialog = new AlertDialog.Builder(this)
                 .setTitle("키 링크 입력")
                 .setMessage("epicro 초대 키 링크를 붙여 넣으세요. 로그인 화면이 열립니다.")
                 .setView(input)
                 .setCancelable(false)
                 .setPositiveButton("열기", (d, w) -> {
+                    joinDialog = null; // 잘못 넣었으면 다시 띄울 수 있게
                     String url = input.getText().toString().trim();
                     if (!url.startsWith("https://epicro.kr/join/")) {
                         Toast.makeText(this, "https://epicro.kr/join/ 으로 시작하는 링크가 아닙니다", Toast.LENGTH_LONG).show();

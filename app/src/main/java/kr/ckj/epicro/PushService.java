@@ -268,7 +268,7 @@ public class PushService extends Service {
                 JSONObject sub = new JSONObject().put("endpoint", ep).put("p256dh", p.p256dh()).put("auth", p.auth())
                         .put("label", PushClient.label(this)).put("agree", true);
                 String[] r = p.post("/api/push/subscribe", sub);
-                if (r[0].startsWith("4") && !r[0].equals("401") && !r[0].equals("403") && !r[0].equals("429")) // 이름 때문에 거절됐을 때를 대비해 예전 이름으로 한 번 더
+                if (r[0].startsWith("4") && !PushClient.loggedOut(r[0]) && !r[0].equals("429")) // 이름 때문에 거절됐을 때를 대비해 예전 이름으로 한 번 더
                     r = p.post("/api/push/subscribe", sub.put("label", PushClient.LEGACY_LABEL));
                 if (r[0].startsWith("2")) {
                     ok = true;
@@ -276,7 +276,7 @@ public class PushService extends Service {
                     rememberAccount(p, sp);
                     setProblem(null);
                     removeOldInstalls(p, ep);
-                } else if (("401".equals(r[0]) || "403".equals(r[0])) && sp.getBoolean("await_login", false)) {
+                } else if (PushClient.loggedOut(r[0]) && sp.getBoolean("await_login", false)) {
                     setProblem(null); // 로그아웃한 상태: 다시 로그인하면 등록됨 (경고 알림 안 띄움)
                 } else setProblem("사이트 등록 실패 (" + r[0] + ") — 앱을 열어 로그인을 확인해 주세요");
             } catch (Exception e) {
@@ -431,6 +431,7 @@ public class PushService extends Service {
 
     /** 확인이 필요한 일(로그인·등록 실패)은 고정 알림 대신 보이는 알림으로. null = 해결됨 → 지움 */
     private void setProblem(String problem) {
+        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST PROBLEM " + problem);
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm == null) return;
         if (problem == null) { nm.cancel(NID_PROBLEM); return; }

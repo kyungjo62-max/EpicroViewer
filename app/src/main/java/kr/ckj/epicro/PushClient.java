@@ -92,6 +92,13 @@ final class PushClient {
 
     // ── 사이트 API (앱의 로그인 쿠키로) ──
 
+    static boolean testOld410; // 시험 빌드에서만: 고치기 전처럼 (비교용)
+
+    /** 로그인이 풀렸다는 응답인지. 사이트는 로그인 정보가 아예 없으면 401 이 아니라 "운영을 종료했습니다"(410)로 답함 */
+    static boolean loggedOut(String code) {
+        return "401".equals(code) || "403".equals(code) || ("410".equals(code) && !(BuildConfig.SELFTEST && testOld410));
+    }
+
     private Request.Builder site(String path) {
         Request.Builder b = new Request.Builder().url(SITE + path).header("X-Epicro", "1").header("Origin", SITE);
         String cookie = CookieManager.getInstance().getCookie(SITE);
