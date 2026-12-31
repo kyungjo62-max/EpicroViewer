@@ -345,6 +345,7 @@ public class MainActivity extends Activity {
             public boolean onConsoleMessage(android.webkit.ConsoleMessage cm) {
                 String msg = cm != null ? cm.message() : null;
                 if ("__ep:crd".equals(msg)) { openBackupRemote(); return true; } // 상태 화면 [백업 원격 열기]
+                if ("__ep:paste".equals(msg)) { pasteToPc(); return true; } // 원격 화면을 꾹 눌러 뜬 [붙여넣기]
                 if (msg != null && msg.startsWith("__ep:site:")) { siteChanged(msg.substring(10)); return true; } // 사이트 원격 화면이 바뀜
                 if ("__ep:rs".equals(msg)) { handler.removeCallbacks(remoteSignal); handler.post(remoteSignal); return true; } // 원격·매크로 상태 바뀜
                 if (msg != null && msg.startsWith("__ep:orient:")) {
@@ -696,6 +697,7 @@ public class MainActivity extends Activity {
             i.removeExtra("verify_preview");
             for (int t = 7000; t <= 11000; t += 4000) handler.postDelayed(() -> { android.util.Log.i("epicro", "SELFTEST VERIFY ask"); PushService.verify(this); }, t);
         }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("paste_preview", false)) { i.removeExtra("paste_preview"); pasteTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("bgend_preview", false)) { i.removeExtra("bgend_preview"); bgEndTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("updnoti_preview", false)) {
             i.removeExtra("updnoti_preview");
@@ -1200,6 +1202,28 @@ public class MainActivity extends Activity {
             web.onResume();
             webPaused = false;
         }
+    }
+
+    /** 폰에 복사한 글을 읽어 원격 화면(cji.js)에 넘김 → PC 에 키로 쳐짐. 원격 중에 [붙여넣기]를 눌렀을 때만 읽음 */
+    private void pasteToPc() {
+        if (web == null || !remoteOn || inBackground) return;
+        String text = null;
+        try {
+            android.content.ClipData d = ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+            CharSequence t = d != null && d.getItemCount() > 0 ? d.getItemAt(0).getText() : null; // 사진·파일은 글이 아니라 null
+            if (t != null) text = t.toString();
+        } catch (Exception ignored) { }
+        web.evaluateJavascript("window.__epPaste&&__epPaste(" + (text == null ? "null" : org.json.JSONObject.quote(text)) + ")", null);
+    }
+
+    /** 시험: 가짜 원격 화면에 폰 클립보드를 붙여넣어, 사이트로 나간 키를 기록 */
+    private void pasteTest() {
+        web.loadDataWithBaseURL("https://epicro.kr/", "<html><body><div class='viewer'><div class='viewer-area' style='height:300px'></div><button class='viewer-close'>끝내기</button></div><script>"
+                + "var S=[],remoteViewer={key:'dev1:0',control:true,channel:{readyState:'open'},sticky:new Set(),el:document.querySelector('.viewer')};"
+                + "function viewerSend(v,m){S.push(m.k+(m.down===undefined?'*':m.down?'+':'-'))}function viewerToast(v,t){S.push('['+t+']')}</script></body></html>", "text/html", "UTF-8", null);
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("t", "가 b\n\"1"));
+        handler.postDelayed(() -> checkRemote(() -> web.evaluateJavascript("S=[]", r -> pasteToPc())), 8000);
+        handler.postDelayed(() -> web.evaluateJavascript("S.join(' ')", r -> android.util.Log.i("epicro", "SELFTEST PASTE " + r)), 12000);
     }
 
     /**

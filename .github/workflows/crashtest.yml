@@ -111,6 +111,8 @@ jobs:
             for o in true false; do for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do echo "===== w$o$n BEGIN ====="; base64 -w 1500 w$o$n.png | sed "s/^/B64w$o$n:/"; echo "===== END ====="; done; done
             adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez verify_preview true; sleep 16
             echo "===== VERIFY (each ask should be followed by a code) ====="; adb logcat -d | grep -E "SELFTEST VERIFY" || true
+            adb shell am force-stop kr.ckj.epicroviewer; sleep 1; adb logcat -c; adb shell am start -W -n kr.ckj.epicroviewer/kr.ckj.epicro.MainActivity --ez paste_preview true; sleep 17
+            echo "===== PASTE (clipboard to keys) ====="; adb logcat -d | grep -E "SELFTEST PASTE" || true
             echo "===== PACKAGES ====="; adb shell pm list packages | grep -E "kr.ckj" || true
             echo "===== LATE CRASH LOG ====="; adb logcat -d -b crash || true; adb logcat -d | grep -E "SELFTEST|AndroidRuntime|publicsuffix|PublicSuffix" | tail -10 || true
             echo "===== SERVICE ====="; adb shell dumpsys activity services kr.ckj.epicroviewer | grep -E "ServiceRecord|isForeground|foregroundId" || true; adb shell dumpsys notification --noredact | grep -E "kr.ckj.epicro|push_wait" | head -10 || true

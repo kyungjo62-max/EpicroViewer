@@ -117,7 +117,19 @@
     return out;
   }
 
-  var core = { Composer: Composer, render: render, toKeys: toKeys };
+  var isHangul = function (c) { return /[\u3131-\u318e\uac00-\ud7a3]/.test(c); };
+  var PASTE_MAX = 1000; // 한 번에 붙여넣는 글자 수 (키로 하나씩 치는 것이라 길면 오래 걸림)
+  /** 폰에서 복사한 글 → PC 에 칠 수 있는 글자만. 줄바꿈·탭은 빈칸(게임 채팅에서 Enter 는 보내기라). skip = 뺀 글자 수, cut = 길어서 자름 */
+  function cleanPaste(s) {
+    s = String(s == null ? '' : s);
+    try { s = s.normalize('NFC'); } catch (e) { }
+    s = s.replace(/[\u200b-\u200d\ufeff\ufe0f]/g, '').replace(/\r\n?|[\n\t\u00a0\u3000]/g, ' ').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').trim();
+    var out = '', skip = 0, chars = Array.from(s);
+    for (var i = 0; i < chars.length; i++) { if (toKeys(chars[i]).length) out += chars[i]; else skip++; }
+    return { text: out.slice(0, PASTE_MAX), skip: skip, cut: out.length > PASTE_MAX };
+  }
+
+  var core = { Composer: Composer, render: render, toKeys: toKeys, cleanPaste: cleanPaste };
   if (typeof module !== 'undefined' && module.exports) { module.exports = core; return; }
   if (window.__epCji) return;
   window.__epCji = core;
@@ -145,6 +157,8 @@
     '.ep-auto-pill{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #6e3a3a;border-radius:999px;background:rgba(92,43,43,.92);color:#fff;font:600 14px/1.2 system-ui,sans-serif;white-space:nowrap;touch-action:none}' +
     '.ep-auto-pill[hidden],.ep-auto-pill button[hidden]{display:none}.ep-auto-pill b{font-variant-numeric:tabular-nums}' +
     '.ep-auto-pill button{all:unset;padding:5px 10px;border-radius:999px;background:rgba(255,255,255,.14);cursor:pointer}.ep-auto-pill button:active{background:rgba(255,255,255,.28)}' +
+    // 안드로이드 글자 메뉴(복사·붙여넣기)와 같은 모양
+    '.ep-paste{position:absolute;z-index:4;margin:0;height:52px;padding:0 24px;border:0;border-radius:999px;background:#e4e4e6;color:#1f1f21;font:500 17px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.35);touch-action:none}.ep-paste:active{background:#cfcfd2}' +
     '.ep-auto-pill.paused{border-color:#6a6d80;background:rgba(40,42,52,.94)}.ep-auto-pill.paused .go{background:#2b2e5c;border:1px solid #3a3d6e}' +
     '.ep-qhead{margin:6px 0 0;font-size:13px;font-weight:700;color:#9aa0a6}.ep-cellq{margin-top:6px;padding-top:6px;border-top:1px solid #3c4043}.viewer-quality .viewer-dialog-box{max-height:calc(100% - 32px);overflow-y:auto}' +
     '@media (orientation: portrait){.viewer-bar{gap:5px;padding-left:6px;padding-right:6px}.viewer-bar>button{padding:0 10px}.viewer-bar>button.viewer-kb{min-width:44px}}' +
@@ -204,6 +218,7 @@
     if (!queue.length) { busy = false; return; }
     busy = true; var m = queue.shift();
     if (m.wait) { setTimeout(pump, m.wait); return; } // 채팅 열림·처리를 기다리는 틈
+    if (m.fn) { m.fn(); pump(); return; } // 여기까지 보냈음을 알림 (붙여넣기)
     try {
       if (!sendRaw(m)) throw new Error('no viewer');
       if (m.t === 'key' && m.down === true) { held[m.k] = 1; delete stuck[m.k]; persistHeld(); }
@@ -283,12 +298,15 @@
       var ch = text.charAt(i), code = text.charCodeAt(i);
       if (ch === ' ') { tap(' ', false); continue; }
       if (code < 33 || code > 126) continue; // 영문·숫자·기호만
-      enqueue({ t: 'key', k: 'Alt', down: true });
-      String(code).split('').forEach(function (d) {
-        enqueue({ t: 'key', k: 'Numpad' + d, down: true }); enqueue({ t: 'key', k: 'Numpad' + d, down: false });
-      });
-      enqueue({ t: 'key', k: 'Alt', down: false });
+      altChar(code);
     }
+  }
+  function altChar(code) {
+    enqueue({ t: 'key', k: 'Alt', down: true });
+    String(code).split('').forEach(function (d) {
+      enqueue({ t: 'key', k: 'Numpad' + d, down: true }); enqueue({ t: 'key', k: 'Numpad' + d, down: false });
+    });
+    enqueue({ t: 'key', k: 'Alt', down: false });
   }
   function sendChat(text) {
     if (!canSend()) return;
@@ -471,6 +489,120 @@
     }
     if (auto && !auto.paused) { var why = autoBlock(); if (why) autoPause(why); }
     if (made) autoRender(); // 새로 붙였을 때만 (0.5초마다 화면을 다시 쓰지 않게)
+  }
+
+  // ── 화면 꾹 누르기 → [붙여넣기], 또는 Ctrl+V: 폰에 복사한 글을 PC 에 키로 침 (사이트에는 글을 통째로 보내는 길이 없음) ──
+  // 꾹 누르기 자체는 사이트가 그대로 처리함 (트랙패드 = 왼쪽 버튼 끌기 시작, 직접 터치 = 오른쪽 클릭). 움직이지 않고 더 누르고 있을 때만 단추가 뜸
+  var PASTE_HOLD = 800, PASTE_SHOW = 5000, HOLD_MOVE = 10;
+  var press1 = null, tip = null, tipTimer = null, pasting = null, byHold = false;
+  /** 앱에 클립보드를 읽어 달라고 함 → 앱이 __epPaste 로 돌려줌. hold = 꾹 눌러 뜬 단추에서 */
+  function askPaste(hold) {
+    if (pasting) return;
+    if (auto && !auto.paused) { hideTip(); toast('오토 마우스를 멈춘 뒤 붙여넣어 주세요'); return; } // 클릭이 섞여 엉뚱한 곳에 쳐지지 않게
+    byHold = !!hold;
+    try { console.log('__ep:paste'); } catch (e) { }
+  }
+  function hideTip() { clearTimeout(tipTimer); if (tip) { tip.remove(); tip = null; } }
+  function showTip(area, x, y) {
+    hideTip();
+    var b = tip = document.createElement('button');
+    b.type = 'button'; b.className = 'ep-paste'; b.textContent = '붙여넣기';
+    shield(b);
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (pasting) { pasteEnd('붙여넣기를 멈췄습니다'); return; }
+      clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, 3000);
+      askPaste(true);
+    });
+    area.appendChild(b);
+    // 손가락 위쪽(자리가 없으면 아래쪽), 영상 칸 밖으로 안 나가게
+    var r = area.getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight, top = y - r.top - h - 36;
+    if (top < 8) top = y - r.top + 36;
+    b.style.left = Math.round(Math.max(8, Math.min(x - r.left - w / 2, r.width - w - 8))) + 'px';
+    b.style.top = Math.round(Math.max(8, Math.min(top, r.height - h - 8))) + 'px';
+    tipTimer = setTimeout(hideTip, PASTE_SHOW);
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    if (t && t.closest('.ep-paste')) return;
+    if (!pasting) hideTip();
+    if (press1) { clearTimeout(press1.timer); press1 = null; }
+    var v = viewer(), area = t && t.closest('.viewer-area');
+    if (!area || pasting || !e.isPrimary || e.pointerType === 'mouse' || !v || !v.control || t.closest('button,.ep-auto-pill')) return;
+    var p = press1 = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    p.timer = setTimeout(function () {
+      if (press1 !== p || viewer() !== v || !v.control) return;
+      showTip(area, p.x, p.y);
+      try { navigator.vibrate && navigator.vibrate(15); } catch (x) { }
+    }, PASTE_HOLD);
+  }, true);
+  document.addEventListener('pointermove', function (e) {
+    if (!press1 || e.pointerId !== press1.id || Math.hypot(e.clientX - press1.x, e.clientY - press1.y) <= HOLD_MOVE) return;
+    clearTimeout(press1.timer); press1 = null; hideTip(); // 끌기: 단추를 띄우지 않음 (떠 있으면 치움)
+  }, true);
+  ['pointerup', 'pointercancel'].forEach(function (t) {
+    document.addEventListener(t, function (e) { if (press1 && e.pointerId === press1.id) { clearTimeout(press1.timer); press1 = null; } }, true);
+  });
+
+  // Ctrl+V (사이트 자판에서 Ctrl 을 켜고 V, 또는 폰에 연결한 진짜 자판): PC 에 Ctrl+V 를 보내지 않고 폰 클립보드를 붙여넣음.
+  // PC 에 복사된 것은 Shift+Insert 로 (사이트 자판 Fn 쪽 ⇧ + Ins)
+  document.addEventListener('pointerdown', function (e) {
+    var b = e.target && e.target.closest && e.target.closest('.viewer-kbd button'), v = viewer();
+    if (!b || b.dataset.key !== 'v' || !v || !v.control || !v.sticky || !v.sticky.has('Control') || v.sticky.size !== 1) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    try { navigator.vibrate && navigator.vibrate(8); } catch (x) { }
+    releaseMods(v); // 켜 둔 Ctrl 을 먼저 뗌
+    askPaste();
+  }, true);
+  window.addEventListener('keydown', function (e) {
+    var v = viewer();
+    if (e.code !== 'KeyV' || !e.ctrlKey || e.shiftKey || e.altKey || e.metaKey || !v || !v.control) return;
+    if (e.target && e.target.closest && e.target.closest('input,textarea,select,[contenteditable="true"]')) return; // 사이트 입력칸에 치는 중
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    sendRaw({ t: 'key', k: 'Control', down: false }); // 사이트가 이미 PC 에 누른 Ctrl 을 뗌
+    askPaste();
+  }, true);
+
+  /** 앱이 읽은 클립보드 글 (null = 복사한 글이 없음) */
+  window.__epPaste = function (text) {
+    if (pasting) return;
+    var v = viewer();
+    if (!v || !canSend()) { hideTip(); return; }
+    var c = cleanPaste(text);
+    if (!c.text) { hideTip(); toast(text ? 'PC 로 칠 수 있는 글자가 없습니다' : '폰에 복사해 둔 글이 없습니다'); return; }
+    var ko = Array.from(c.text).some(isHangul), p = pasting = { eng: false, watch: null };
+    clearTimeout(tipTimer);
+    var area = v.el && v.el.querySelector('.viewer-area'); // Ctrl+V 로 했으면 멈춤 단추를 영상 위쪽 가운데에
+    if (!tip && area) { var ar = area.getBoundingClientRect(); showTip(area, ar.left + ar.width / 2, ar.top); clearTimeout(tipTimer); }
+    if (tip) { // 글자가 길어진 만큼 왼쪽으로 옮겨 가운데를 유지 (영상 칸 밖으로 안 나가게)
+      var w0 = tip.offsetWidth; tip.textContent = '붙여넣는 중… ■ 중지';
+      var max = tip.parentNode.clientWidth - tip.offsetWidth - 8;
+      tip.style.left = Math.round(Math.max(8, Math.min(parseFloat(tip.style.left) - (tip.offsetWidth - w0) / 2, max))) + 'px';
+    }
+    // 직접 터치: 꾹 누르기가 오른쪽 클릭이라 PC 에 메뉴가 떠 있을 수 있음 → 왼쪽 클릭으로 닫고 침
+    if (byHold && v.touchMode === 'direct') { enqueue({ t: 'click', b: 0 }); enqueue({ wait: 200 }); }
+    var flip = function (eng) { // PC 한/영을 바꿈 (끝나면 처음 상태로 되돌림)
+      enqueue({ wait: 60 }); enqueue({ t: 'key', k: 'HangulMode' }); enqueue({ fn: function () { p.eng = eng; } }); enqueue({ wait: 60 });
+    };
+    var eng = false;
+    Array.from(c.text).forEach(function (ch) {
+      var letter = /[A-Za-z]/.test(ch);
+      if (letter && !ko) { altChar(ch.charCodeAt(0)); return; } // 한글이 없는 글: 한/영 상태와 상관없이 나오는 Alt 코드로
+      if (letter && !eng) { flip(true); eng = true; } else if (eng && isHangul(ch)) { flip(false); eng = false; } // 섞인 글: PC 가 한글 상태라고 보고 영문만 바꿔 침
+      toKeys(ch).forEach(function (k) { tap(k.k, k.shift); });
+    });
+    if (eng) flip(false);
+    var note = c.cut ? ' (길어서 앞 ' + PASTE_MAX + '자만)' : c.skip ? ' (못 치는 글자 ' + c.skip + '개 뺌)' : ko ? ' (영어로 나오면 PC 한/영을 바꾸고 다시)' : '';
+    enqueue({ fn: function () { pasteEnd('붙여넣었습니다' + note, true); } });
+    p.watch = setInterval(function () { if (pasting === p && !busy && !queue.length) pasteEnd('연결이 끊겨 붙여넣기를 멈췄습니다'); }, 500);
+  };
+  /** 붙여넣기 끝 (done = 다 침). 도중에 멈추면 남은 글자를 버리고 눌린 키를 떼고 바꿔 둔 한/영을 되돌림 */
+  function pasteEnd(msg, done) {
+    var p = pasting; if (!p) return;
+    pasting = null; clearInterval(p.watch); hideTip();
+    if (!done) { queue = []; releaseHeld(); if (p.eng) { try { sendRaw({ t: 'key', k: 'HangulMode' }); } catch (e) { } } }
+    if (msg) toast(msg);
   }
 
   var panel, preview, grid;
@@ -775,7 +907,7 @@
     siteHeld = {};
     setTimeout(persistHeld, 0);
   }
-  function endAll() { rememberHeld(); autoStop(); releaseEverything(); } // 원격이 끝남: 오토 마우스도 멈춤
+  function endAll() { pasteEnd(); hideTip(); rememberHeld(); autoStop(); releaseEverything(); } // 원격이 끝남: 오토 마우스도 멈춤
 
   // 사이트가 어떤 길로 원격을 닫든 (뒤로 가기·연결 끊김 처리·다른 기기 접속 등) 닫기 직전에 먼저 키를 모두 풂
   function wrapClose() {
