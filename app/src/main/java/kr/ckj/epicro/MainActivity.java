@@ -115,14 +115,15 @@ public class MainActivity extends Activity {
     private android.view.View offlineView;
     private android.widget.TextView offlineTitle, offlineText;
     private boolean netOk = false;
-    private long loadFailedAt = 0; // 마지막으로 실패한 때 (오류 화면도 "다 불러옴"으로 오므로 구별)
+    // 오류 화면도 "다 불러옴"으로 (느리면 한참 뒤에, 두 번도) 오므로 실패를 기억해 둠. 새로 부르기 시작하면 지움
+    // 서버 오류(5xx)는 시작보다 먼저 올 수 있어 따로: 그 화면이 다 불러와질 때 지움
+    private boolean loadFailed = false, serverFailed = false;
     private static final long OFFLINE_RETRY_MS = 20_000L;
 
     private final Runnable offlineRetry = new Runnable() {
         @Override public void run() {
             handler.removeCallbacks(this);
             if (offlineView == null || web == null || inBackground) return; // 안 보는 동안은 쉼 (돌아오면 바로 다시)
-            loadFailedAt = 0;
             tlog("다시 부름");
             offlineText.setText("다시 불러오는 중이에요…");
             web.reload();
@@ -135,7 +136,6 @@ public class MainActivity extends Activity {
     private void showOffline() {
         if (!alive()) return;
         tlog("실패 → 안내");
-        loadFailedAt = SystemClock.elapsedRealtime();
         handler.removeCallbacks(offlineRetry);
         handler.postDelayed(offlineRetry, OFFLINE_RETRY_MS);
         if (offlineView == null) {
@@ -494,14 +494,15 @@ public class MainActivity extends Activity {
             /** 화면 자체를 못 불러옴 (인터넷 없음·사이트에 안 닿음) */
             @Override
             public void onReceivedError(WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
-                if (view == web && req.isForMainFrame() && HOST.equals(req.getUrl().getHost())) showOffline();
+                if (view == web && req.isForMainFrame() && HOST.equals(req.getUrl().getHost())) { loadFailed = true; showOffline(); }
             }
 
             /** 로그인 정보가 없으면 사이트가 "운영 종료" 화면(410)을 줌 → 저장된 키 링크가 있어도 키 링크 창을 띄움 */
             @Override
             public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceResponse res) {
                 if (view != web || !req.isForMainFrame() || res == null) return;
-                if (res.getStatusCode() >= 500 && HOST.equals(req.getUrl().getHost())) { showOffline(); return; } // 사이트 서버가 멈춤
+                tlog("서버 응답 " + res.getStatusCode());
+                if (res.getStatusCode() >= 500 && HOST.equals(req.getUrl().getHost())) { serverFailed = true; showOffline(); return; } // 사이트 서버가 멈춤
                 if (res.getStatusCode() != 410 && res.getStatusCode() != 401) return;
                 if (!HOST.equals(req.getUrl().getHost())) return;
                 if (BuildConfig.SELFTEST && getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("test_loggedin", false)) return;
@@ -518,6 +519,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 tlog("시작 " + url);
+                if (view == web) loadFailed = false;
                 Uri u = url != null ? Uri.parse(url) : null;
                 String h = u != null ? u.getHost() : null;
                 boolean ours = "about:blank".equals(url) || (h != null && "https".equals(u.getScheme()) && (h.equals(HOST) || h.endsWith("." + HOST)));
@@ -540,7 +542,10 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 tlog("끝 " + url + " 진행 " + view.getProgress());
                 CookieManager.getInstance().flush();
-                if (view == web && (loadFailedAt == 0 || SystemClock.elapsedRealtime() - loadFailedAt > 1500)) hideOffline(); // 제대로 불러옴
+                if (view == web) {
+                    if (!loadFailed && !serverFailed) hideOffline(); // 제대로 불러옴
+                    serverFailed = false;
+                }
                 view.evaluateJavascript(JS_APP_CSS, null);
                 applyKbdLayout();
                 applyCji();
@@ -1024,7 +1029,7 @@ public class MainActivity extends Activity {
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         switch (item.getItemId()) {
-            case 1: if (!confirmEndRemote(END_REFRESH, () -> web.reload())) { loadFailedAt = 0; web.reload(); } return true;
+            case 1: if (!confirmEndRemote(END_REFRESH, () -> web.reload())) web.reload(); return true;
             case 4: if (!confirmEndRemote(END_RELOGIN, this::askJoinUrl)) askJoinUrl(); return true;
             case 5:
                 askLogout();
