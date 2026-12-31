@@ -663,6 +663,7 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         if (i == null) return;
+        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST INTENT remote=" + i.getStringExtra(WidgetProvider.EXTRA_REMOTE) + " history=" + ((i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0));
         // 알림을 눌러 들어옴 → 그 알림의 사이트 화면으로 (원격 중이면 원격은 그대로 둠)
         String url = i.getStringExtra(AlertChecker.EXTRA_URL);
         if (url != null && web != null && !remoteOn && hasJoinUrl() && safePath(url) && fromUs(i)) web.loadUrl("https://epicro.kr" + url);
