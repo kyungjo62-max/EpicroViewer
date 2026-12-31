@@ -3,8 +3,15 @@
 이 앱은 **개인이 만든 비공식 앱**입니다. epicro 사이트(epicro.kr)나 그 제작자가 만들거나 운영하는 앱이 아닙니다.
 사이트 이용에는 사이트의 [이용약관](https://epicro.kr/terms.html)과 [개인정보처리방침](https://epicro.kr/privacy.html)이 적용됩니다.
 
-## 따로 모으는 정보: 없음
+## 앱이 따로 모으는 정보: 없음
 앱을 만든 사람의 서버는 없습니다. 앱이 어떤 정보도 개발자에게 보내지 않습니다.
+
+## 폰 등록을 신청할 때만 받는 것
+구글이 2027년부터 스토어 밖에서 받는 앱은 등록된 폰에만 설치되게 바꿔서, 원하는 분만 오픈채팅으로 폰 등록을 신청합니다.
+- 받는 것: 직접 알려 준 **닉네임**과, 그 폰에서 만든 **승인 코드**
+- 쓰는 곳: 구글 개발자 콘솔(Android Developer Console)에 그 폰을 등록하는 데만 씁니다. 콘솔에는 닉네임이 폰 별칭으로 남습니다.
+- 지우기: 오픈채팅으로 요청하면 콘솔에서 지웁니다. 지우면 그 폰은 등록이 풀립니다.
+- 폰 승인 과정은 구글이 운영하며 [구글 개인정보처리방침](https://policies.google.com/privacy)이 적용됩니다.
 
 ## 폰 안에만 저장하는 것
 - 키 링크 (epicro 초대 링크) — 폰 보안 저장소(Android Keystore)의 키로 암호화
@@ -38,4 +45,5 @@
 보통 앱처럼 지우면 됩니다. 업데이트를 받아만 두고 설치하지 않았으면 그 APK 파일(epicro-vN.apk)은 다운로드 폴더에 남으니 직접 지워 주세요. 사이트 계정과 알림 등록은 사이트 [내 정보]에서 관리합니다.
 
 ## 문의
-[GitHub 저장소](https://github.com/kyungjo62-max/EpicroViewer)의 Issues
+- [오픈채팅](https://open.kakao.com/o/sQeQl7Dg)
+- [GitHub 저장소](https://github.com/kyungjo62-max/EpicroViewer)의 Issues (공개 게시판이니 승인 코드나 개인정보는 적지 마세요)
