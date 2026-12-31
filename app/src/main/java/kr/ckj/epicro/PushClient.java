@@ -211,6 +211,14 @@ final class PushClient {
 
             @Override public void onMessage(WebSocket s, String text) { handle(s, text); }
 
+            /** 서버가 닫겠다고 함: 여기서 같이 닫지 않으면 연결 확인(4분 간격)이 두 번 돌 때까지 끊긴 줄 모름 */
+            @Override public void onClosing(WebSocket s, int code, String reason) {
+                boolean mine = s == ws;
+                if (mine) ws = null; // 뒤이어 오는 onClosed·onFailure 로 두 번 처리하지 않게
+                s.close(1000, null);
+                if (mine) fail("푸시 서버가 연결을 닫음 (" + code + ")");
+            }
+
             @Override public void onClosed(WebSocket s, int code, String reason) {
                 if (s == ws) fail("푸시 서버가 연결을 닫음 (" + code + ")");
             }

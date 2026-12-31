@@ -311,9 +311,15 @@ public class MainActivity extends Activity {
             if (introSeen()) askBatteryExemption(false);
             OldApp.sync(this); // 예전 앱이 남아 있으면 알림 (옮기자마자 바로), 지웠으면 알림 지움
             // 새 앱 설정(키 링크)을 마친 뒤에는 창으로도 한 번 더 안내
-            if (introSeen() && hasJoinUrl()) handler.postDelayed(() -> { if (alive()) offerRemoveOld(false); }, 2500);
+            if (introSeen() && hasJoinUrl()) handler.postDelayed(() -> { if (alive() && !showRegNotice(false)) offerRemoveOld(false); }, 2500);
         }
-        handleIntent(getIntent());
+        // 폰이 메모리를 비우려고 앱을 껐다가 다시 열거나 최근 앱에서 열면, 처음 켤 때의 명령(위젯 [원격 시작] 등)이 그대로 다시 옴 → 버림
+        // (새로 누른 명령은 onNewIntent 로 따로 옴)
+        Intent first = getIntent();
+        if (first != null && (savedInstanceState != null || (first.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0)) {
+            for (String k : new String[]{WidgetProvider.EXTRA_REMOTE, AlertChecker.EXTRA_URL, Updater.EXTRA_ASK, Updater.EXTRA_INSTALL}) first.removeExtra(k);
+        }
+        handleIntent(first);
     }
 
     private void setupWebView() {
@@ -697,6 +703,23 @@ public class MainActivity extends Activity {
             i.removeExtra("verify_preview");
             for (int t = 7000; t <= 11000; t += 4000) handler.postDelayed(() -> { android.util.Log.i("epicro", "SELFTEST VERIFY ask"); PushService.verify(this); }, t);
         }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("setup_preview", false)) { // 시험: 이미 쓰던 사람처럼 (안내 읽음 + 키 링크 있음)
+            i.removeExtra("setup_preview");
+            SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+            sp.edit().putInt("intro_ver", INTRO_VER).putBoolean("battery_asked", true).putLong("old_asked", System.currentTimeMillis()).remove("reg_notice").commit();
+            SecureStore.put(sp, KEY_JOIN, "https://epicro.kr/join/test");
+            android.util.Log.i("epicro", "SELFTEST SETUP token=" + token(this));
+        }
+        if (BuildConfig.SELFTEST && i.hasExtra("toggle_preview")) { // 시험: 알림을 껐다가 바로 다시 켬
+            PushService.testOldStop = i.getBooleanExtra("toggle_preview", false); i.removeExtra("toggle_preview");
+            SharedPreferences ap = getSharedPreferences(AlertChecker.PREFS, MODE_PRIVATE);
+            ap.edit().putBoolean("enabled", false).apply(); PushService.disable(this);
+            ap.edit().putBoolean("enabled", true).apply(); PushService.verify(this);
+        }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("logout_preview", false)) { i.removeExtra("logout_preview"); 
+            web.evaluateJavascript("window.__mark=1", null); // 시험: 로그아웃 뒤 화면을 새로 불러왔으면 이 표시가 사라짐
+            logout();
+            handler.postDelayed(() -> web.evaluateJavascript("''+window.__mark+' '+location.href", r -> android.util.Log.i("epicro", "SELFTEST LOGOUT mark=" + r)), 9000); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("bgend_preview", false)) { i.removeExtra("bgend_preview"); bgEndTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("updnoti_preview", false)) {
             i.removeExtra("updnoti_preview");
@@ -749,6 +772,48 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("나중에", null)
                 .show();
+    }
+
+    private void logout() {
+        Toast.makeText(this, "로그아웃 중…", Toast.LENGTH_SHORT).show();
+        final Context app = getApplicationContext();
+        new Thread(() -> {
+            unsubscribeSiteNow(); // 예전 계정 알림이 계속 오지 않게 (로그인 정보가 있을 때 해야 함)
+            handler.post(() -> {
+                // 그사이 앱을 닫았어도 로그아웃은 끝냄 (쿠키·알림 등록), 화면 일은 화면이 살아 있을 때만
+                CookieManager.getInstance().removeAllCookies(v -> {
+                    CookieManager.getInstance().flush();
+                    // 쿠키가 지워진 뒤에 다시 불러옴: 키 링크 창을 [닫기]로 닫아도 로그인했던 화면이 남지 않게
+                    if (alive()) { web.clearCache(true); web.reload(); }
+                });
+                if (AlertChecker.enabled(app)) PushService.rotate(app); // 다시 로그인하면 새 계정으로 등록
+                if (!alive()) return;
+                askJoinUrl();
+            });
+        }).start();
+    }
+
+    // ---- 폰 등록 안내 (한 번만): 구글이 스토어 밖 앱은 등록된 폰에만 설치되게 바꿈 (Android 개발자 인증, 2027년부터) ----
+    private static final String REG_CHAT = "https://open.kakao.com/o/sQeQl7Dg";
+
+    /** 아직 안 읽었으면 띄움 (단추를 눌러야 읽은 것). 원격을 켜는 중·보는 중이면 다음에 앱을 켤 때 */
+    private boolean showRegNotice(boolean force) {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!force && (p.getBoolean("reg_notice", false) || remoteOn || pendingRemote != null)) return false;
+        new AlertDialog.Builder(this)
+                .setTitle("폰 등록이 필요해져요")
+                .setMessage("구글이 2027년부터 스토어 밖에서 받는 앱은 등록된 폰에만 설치되게 바꿔요. 한국 날짜는 아직 안 나왔어요.\n\n"
+                        + "시작되면 등록 안 한 폰은 이 앱을 새로 깔거나 업데이트할 수 없게 돼요.\n\n"
+                        + "아래 오픈채팅에 들어와서 사용할 닉네임으로 말 걸어 주세요. 등록 방법을 알려 드려요. 폰마다 한 번만 하면 돼요.")
+                .setCancelable(false)
+                .setPositiveButton("오픈채팅 열기", (d, w) -> {
+                    p.edit().putBoolean("reg_notice", true).apply();
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REG_CHAT))); }
+                    catch (Exception e) { Toast.makeText(this, "열 수 있는 앱이 없어요. 브라우저에서 " + REG_CHAT, Toast.LENGTH_LONG).show(); }
+                })
+                .setNegativeButton("확인했어요", (d, w) -> p.edit().putBoolean("reg_notice", true).apply())
+                .show();
+        return true;
     }
 
     private boolean hasJoinUrl() {
@@ -815,19 +880,7 @@ public class MainActivity extends Activity {
             case 4: if (!confirmEndRemote(END_RELOGIN, this::askJoinUrl)) askJoinUrl(); return true;
             case 5:
                 if (confirmEndRemote(END_LOGOUT, () -> onOptionsItemSelected(item))) return true;
-                Toast.makeText(this, "로그아웃 중…", Toast.LENGTH_SHORT).show();
-                final Context app = getApplicationContext();
-                new Thread(() -> {
-                    unsubscribeSiteNow(); // 예전 계정 알림이 계속 오지 않게 (로그인 정보가 있을 때 해야 함)
-                    handler.post(() -> {
-                        // 그사이 앱을 닫았어도 로그아웃은 끝냄 (쿠키·알림 등록), 화면 일은 화면이 살아 있을 때만
-                        CookieManager.getInstance().removeAllCookies(v -> CookieManager.getInstance().flush());
-                        if (AlertChecker.enabled(app)) PushService.rotate(app); // 다시 로그인하면 새 계정으로 등록
-                        if (!alive()) return;
-                        web.clearCache(true);
-                        askJoinUrl();
-                    });
-                }).start();
+                logout();
                 return true;
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;

@@ -44,6 +44,7 @@ public class PushService extends Service {
     private final Object lock = new Object(); // 작업 스레드끼리만 (연결·등록이 겹치지 않게)
     private volatile PushClient pc;
     private volatile boolean connected, stopping;
+    static boolean testOldStop;       // 시험 빌드에서만: 고치기 전처럼 (비교용)
     private int fails, subFails;      // 메인 스레드에서만
     private long lastVerify;          // 메인 스레드에서만
     private Network lastNet;          // 메인 스레드에서만
@@ -127,7 +128,15 @@ public class PushService extends Service {
                     p.forgetEndpoint();
                     p.close();
                 }
-                main.post(this::stopSelf);
+                main.post(() -> {
+                    if (!AlertChecker.enabled(this) || (BuildConfig.SELFTEST && testOldStop)) { stopSelf(); return; }
+                    // 끄는 사이에 다시 켰음 → 멈추지 않고 새 주소로 이어서 받음
+                    stopping = false;
+                    fails = subFails = 0;
+                    lastVerify = 0;
+                    main.postDelayed(updTask, 5 * 60_000L);
+                    reconnect(0);
+                });
             }).start();
             return START_NOT_STICKY;
         }
