@@ -123,14 +123,18 @@ public class MainActivity extends Activity {
             handler.removeCallbacks(this);
             if (offlineView == null || web == null || inBackground) return; // 안 보는 동안은 쉼 (돌아오면 바로 다시)
             loadFailedAt = 0;
+            tlog("다시 부름");
             offlineText.setText("다시 불러오는 중이에요…");
             web.reload();
             handler.postDelayed(this, 60_000L); // 답이 없을 때 대비 (실패하면 showOffline 이 20초 뒤로 다시 잡음)
         }
     };
 
+    private static void tlog(String s) { if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST LOAD " + s); }
+
     private void showOffline() {
         if (!alive()) return;
+        tlog("실패 → 안내");
         loadFailedAt = SystemClock.elapsedRealtime();
         handler.removeCallbacks(offlineRetry);
         handler.postDelayed(offlineRetry, OFFLINE_RETRY_MS);
@@ -173,6 +177,7 @@ public class MainActivity extends Activity {
 
     private void hideOffline() {
         if (offlineView == null) return;
+        tlog("안내 치움");
         handler.removeCallbacks(offlineRetry);
         if (offlineView.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) offlineView.getParent()).removeView(offlineView);
         offlineView = null;
@@ -512,6 +517,7 @@ public class MainActivity extends Activity {
             /** 어떤 경로로든(리다이렉트 등) epicro 밖 주소가 앱 안에서 열리면 멈추고 브라우저로 넘김 */
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                tlog("시작 " + url);
                 Uri u = url != null ? Uri.parse(url) : null;
                 String h = u != null ? u.getHost() : null;
                 boolean ours = "about:blank".equals(url) || (h != null && "https".equals(u.getScheme()) && (h.equals(HOST) || h.endsWith("." + HOST)));
@@ -532,6 +538,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                tlog("끝 " + url + " 진행 " + view.getProgress());
                 CookieManager.getInstance().flush();
                 if (view == web && (loadFailedAt == 0 || SystemClock.elapsedRealtime() - loadFailedAt > 1500)) hideOffline(); // 제대로 불러옴
                 view.evaluateJavascript(JS_APP_CSS, null);
@@ -1288,6 +1295,7 @@ public class MainActivity extends Activity {
 
     /** 키를 모두 떼고(0.3초 틈) 원격을 정상 종료한 뒤(0.5초) 다음 동작 */
     private void endRemoteThen(Runnable then) {
+        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST END REMOTE");
         if (web == null) return;
         web.evaluateJavascript(JS_RELEASE_KEYS, null);
         final WebView w = web;
