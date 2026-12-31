@@ -740,7 +740,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST vapid " + e); }
             new Thread(() -> { try { String c = new PushClient(this).get("/api/devices")[0]; android.util.Log.i("epicro", "SELFTEST WIDGET code=" + c + " loggedOut=" + PushClient.loggedOut(c)); } catch (Exception e) { android.util.Log.i("epicro", "SELFTEST WIDGET " + e); } }).start();
             web.evaluateJavascript("window.__mark=1", null); // 시험: 로그아웃 뒤 화면을 새로 불러왔으면 이 표시가 사라짐
-            logout();
+            logout(false);
             handler.postDelayed(() -> web.evaluateJavascript("''+window.__mark+' '+location.href", r -> android.util.Log.i("epicro", "SELFTEST LOGOUT mark=" + r)), 9000); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("bgend_preview", false)) { i.removeExtra("bgend_preview"); bgEndTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("updnoti_preview", false)) {
@@ -796,7 +796,20 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void logout() {
+    /** 로그아웃: 키 링크를 남길지 물음 (남기면 다음에 [열기]만 누르면 되고, 지우면 링크를 새로 붙여 넣어야 함) */
+    private void askLogout() {
+        new AlertDialog.Builder(this)
+                .setTitle("로그아웃할까요?")
+                .setMessage("로그인 정보와 알림 등록을 지워요. 키 링크는 남아 있어서 다음에 [열기]만 누르면 돼요.\n\n"
+                        + "키 링크도 지우면 다시 들어올 때 링크를 새로 붙여 넣어야 해요. 링크를 따로 적어 뒀을 때만 지우세요.")
+                .setPositiveButton("로그아웃만", (d, w) -> logout(false))
+                .setNegativeButton("취소", null)
+                .setNeutralButton("키 링크도 지우기", (d, w) -> logout(true))
+                .show();
+    }
+
+    private void logout(boolean wipeLink) {
+        if (wipeLink) getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_JOIN).apply();
         Toast.makeText(this, "로그아웃 중…", Toast.LENGTH_SHORT).show();
         final Context app = getApplicationContext();
         new Thread(() -> {
@@ -806,7 +819,7 @@ public class MainActivity extends Activity {
                 CookieManager.getInstance().removeAllCookies(v -> {
                     CookieManager.getInstance().flush();
                     // 쿠키가 지워진 뒤에 다시 불러옴: 키 링크 창을 [닫기]로 닫아도 로그인했던 화면이 남지 않게
-                    if (alive()) { web.clearCache(true); web.reload(); }
+                    if (alive()) { web.clearCache(true); web.clearHistory(); web.reload(); } // 지나온 주소(키 링크 포함)도 비움
                 });
                 if (AlertChecker.enabled(app)) PushService.rotate(app); // 다시 로그인하면 새 계정으로 등록
                 if (!alive()) return;
@@ -908,7 +921,7 @@ public class MainActivity extends Activity {
             case 4: if (!confirmEndRemote(END_RELOGIN, this::askJoinUrl)) askJoinUrl(); return true;
             case 5:
                 if (confirmEndRemote(END_LOGOUT, () -> onOptionsItemSelected(item))) return true;
-                logout();
+                askLogout();
                 return true;
             case 6: updater.check(true); return true;
             case 8: showAlertLog(); return true;
