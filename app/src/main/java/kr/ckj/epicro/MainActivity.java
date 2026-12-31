@@ -797,7 +797,7 @@ public class MainActivity extends Activity {
     // ---- 폰 등록 안내 (한 번만): 구글이 스토어 밖 앱은 등록된 폰에만 설치되게 바꿈 (Android 개발자 인증, 2027년부터) ----
     private static final String REG_CHAT = "https://open.kakao.com/o/sQeQl7Dg";
 
-    /** 아직 안 읽었으면 띄움 (단추를 눌러야 읽은 것). 원격을 켜는 중·보는 중이면 다음에 앱을 켤 때 */
+    /** 아직 안 읽었으면 띄움 (단추를 눌러야 읽은 것). 원격을 켜는 중·보는 중이면 다음에 앱을 켤 때. force = 메뉴 [폰 등록 신청] */
     private boolean showRegNotice(boolean force) {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (!force && (p.getBoolean("reg_notice", false) || remoteOn || pendingRemote != null)) return false;
@@ -806,13 +806,13 @@ public class MainActivity extends Activity {
                 .setMessage("구글이 2027년부터 스토어 밖에서 받는 앱은 등록된 폰에만 설치되게 바꿔요. 한국 날짜는 아직 안 나왔어요.\n\n"
                         + "시작되면 등록 안 한 폰은 이 앱을 새로 깔거나 업데이트할 수 없게 돼요.\n\n"
                         + "아래 오픈채팅에 들어와서 사용할 닉네임으로 말 걸어 주세요. 등록 방법을 알려 드려요. 폰마다 한 번만 하면 돼요.")
-                .setCancelable(false)
+                .setCancelable(force)
                 .setPositiveButton("오픈채팅 열기", (d, w) -> {
                     p.edit().putBoolean("reg_notice", true).apply();
                     try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REG_CHAT))); }
                     catch (Exception e) { Toast.makeText(this, "열 수 있는 앱이 없어요. 브라우저에서 " + REG_CHAT, Toast.LENGTH_LONG).show(); }
                 })
-                .setNegativeButton("확인했어요", (d, w) -> p.edit().putBoolean("reg_notice", true).apply())
+                .setNegativeButton(force ? "닫기" : "확인했어요", (d, w) -> p.edit().putBoolean("reg_notice", true).apply())
                 .show();
         return true;
     }
@@ -851,7 +851,8 @@ public class MainActivity extends Activity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(0, 1, 0, "새로고침").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-        // 묶음별로 (사이에 구분선): 알림 · 원격 · 앱 · 계정
+        // 묶음별로 (사이에 구분선): 폰 등록 · 알림 · 원격 · 앱 · 계정
+        menu.add(5, 17, 5, "폰 등록 신청");
         menu.add(1, 8, 10, "알림 기록");
         menu.add(1, 13, 11, "받을 알림 종류");
         menu.add(1, 9, 12, "백그라운드 알림 끄기");
@@ -889,6 +890,7 @@ public class MainActivity extends Activity {
             case 13: chooseAlertKinds(); return true;
             case 14: openBackupRemote(); return true;
             case 16: showIntro(false); return true;
+            case 17: showRegNotice(true); return true;
             case 10:
                 new AlertDialog.Builder(this)
                         .setTitle("가로 자판 배치 (원격 · 전체 자판)")
