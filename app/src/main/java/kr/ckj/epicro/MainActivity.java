@@ -716,6 +716,7 @@ public class MainActivity extends Activity {
             ap.edit().putBoolean("enabled", false).apply(); PushService.disable(this);
             ap.edit().putBoolean("enabled", true).apply(); PushService.verify(this);
         }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("intro_preview", false)) { i.removeExtra("intro_preview"); showIntro(false); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("logout_preview", false)) { i.removeExtra("logout_preview"); 
             web.evaluateJavascript("window.__mark=1", null); // 시험: 로그아웃 뒤 화면을 새로 불러왔으면 이 표시가 사라짐
             logout();
@@ -941,6 +942,13 @@ public class MainActivity extends Activity {
             sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), st, sb.length(), 0);
             sb.append(r[2]);
         }
+        // 폰 등록: 안내 창(한 번)을 닫은 뒤에도 신청할 곳을 찾을 수 있게
+        sb.append("\n\n\uD83D\uDCDD  ");
+        int rs = sb.length();
+        sb.append("폰 등록");
+        sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), rs, sb.length(), 0);
+        sb.append("이 곧 필요해져요. 시작되면 등록 안 한 폰은 새로 깔거나 업데이트할 수 없어요 (한국 날짜 미정) → ");
+        link(sb, "오픈채팅에서 신청", REG_CHAT);
         // 문서는 글자를 누르면 브라우저로 (앱 화면은 그대로). 이 앱 것과 사이트 것을 나눠 표시
         sb.append("\n\n\uD83D\uDCC4  ");
         link(sb, "이 앱 개인정보 안내", "https://github.com/" + Updater.REPO + "/blob/main/PRIVACY.md");
