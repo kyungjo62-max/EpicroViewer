@@ -116,6 +116,7 @@ public class PushService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST PUSH start " + (intent != null ? intent.getAction() : null) + " stopping=" + stopping);
         if (stopping) return START_NOT_STICKY;
         String act = intent != null ? intent.getAction() : null;
         if (ACT_DISABLE.equals(act)) {
@@ -175,6 +176,7 @@ public class PushService extends Service {
 
     @Override
     public void onDestroy() {
+        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST PUSH destroy");
         stopping = true;
         main.removeCallbacksAndMessages(null);
         try { unregisterReceiver(screenRx); } catch (Exception ignored) { }
@@ -230,6 +232,7 @@ public class PushService extends Service {
                 }
                 p.connect(vapid, new PushClient.Listener() {
                     @Override public void onEndpoint(String ep) {
+                        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST PUSH endpoint");
                         connected = true;
                         main.post(() -> fails = 0);
                         new Thread(() -> ensureSubscribed(ep)).start();
