@@ -233,10 +233,10 @@ public class MainActivity extends Activity {
     private static java.lang.ref.WeakReference<MainActivity> current = new java.lang.ref.WeakReference<>(null);
     private String lastMacroState = null;
 
-    /** 원격 매크로 상태 읽기: {"k":"기기:창","b":보스,"l":벨트,"w":War3} */
+    /** 원격 매크로 상태 읽기: {"k":"기기:창"(지금 보는 창),"b":보스,"l":벨트,"w":War3,"x":보스·벨트가 없는 창(창 3)} */
     private static final String JS_MACRO = "(function(){var v=typeof remoteViewer!=='undefined'?remoteViewer:null;"
             + "if(!v||!v.control)return null;var m=v.macro||{};"
-            + "return JSON.stringify({k:v.key||'',b:!!m.boss,l:!!m.belt,w:m.war3!==false});})()";
+            + "return JSON.stringify({k:v.__epKey||v.key||'',b:!!m.boss,l:!!m.belt,w:m.war3!==false,x:m.lite===true});})()";
 
     /** 원격 화면(웹)이 살아 있는지 (서비스가 원격 끝내기를 받았을 때 확인) */
     static boolean hasScreen() { MainActivity a = current.get(); return a != null && a.web != null; }
@@ -267,7 +267,7 @@ public class MainActivity extends Activity {
                 return;
             }
             a.web.evaluateJavascript("(function(){var v=typeof remoteViewer!=='undefined'?remoteViewer:null;if(!v||!v.control)return;"
-                    + "var m=v.macro||{};viewerSend(v,{t:'epicro',cmd:'" + cmd + "',on:!m." + cmd + "});})()", null);
+                    + "var m=v.macro||{};if(m.lite===true)return;viewerSend(v,{t:'epicro',cmd:'" + cmd + "',on:!m." + cmd + "});})()", null);
             a.handler.postDelayed(() -> a.checkRemote(null), 1500); // 바뀐 상태를 알림에 빨리 반영
         });
     }
@@ -334,7 +334,7 @@ public class MainActivity extends Activity {
             showRemoteEnded(null);
             enterBackgroundIdle();
         }, 5000);
-        web.evaluateJavascript("(function(){var k='';try{if(typeof remoteViewer!=='undefined'&&remoteViewer)k=remoteViewer.key||'';}catch(e){}"
+        web.evaluateJavascript("(function(){var k='';try{if(typeof remoteViewer!=='undefined'&&remoteViewer)k=remoteViewer.__epKey||remoteViewer.key||'';}catch(e){}"
                 + "try{window.__epReleaseKeys&&window.__epReleaseKeys();}catch(e){}return k;})()", v -> {
             final WebView w = web;
             String k = null;
@@ -681,13 +681,15 @@ public class MainActivity extends Activity {
     /** 사이트가 화면을 다시 그려도 앱 스타일·자판이 붙어 있게 (10초마다) */
     private void reapplyPageScripts() {
         if (web == null || webPaused) return;
-        // 스타일·가로 자판 배치를 다시 붙이고, 천지인 스크립트가 빠졌는지까지 한 번에 (웹 화면에 한 번만 보냄)
-        // 천지인 스크립트는 화면이 새로 그려져 빠졌을 때만 다시 넣음
-        web.evaluateJavascript(JS_APP_CSS + ";window.__epKbdMode=" + kbdLayout() + ";" + JS_KBD_LOOP + ";!!window.__epCji",
-                v -> { if (!"true".equals(v)) applyCji(); });
+        // 셋 다 붙어 있는지만 물어보고, 빠졌을 때만 다시 보냄 (천지인 스크립트는 그것이 빠졌을 때만)
+        web.evaluateJavascript("window.__epKbdMode=" + kbdLayout() + ";!!(window.__epicroCss&&window.__epKbdLoop&&window.__epCji)", ok -> {
+            if ("true".equals(ok) || web == null || webPaused) return;
+            if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST REAPPLY");
+            web.evaluateJavascript(JS_APP_CSS + ";" + JS_KBD_LOOP + ";!!window.__epCji", v -> { if (!"true".equals(v)) applyCji(); });
+        });
     }
 
-    /** 앱을 켤 때: 5분 넘게 확인 안 했으면 바로 확인 → 그동안 온(못 본) 알림 띄우기 */
+    /** 앱을 열 때: 안 보는 동안 온(못 본) 알림 띄우기 */
     private void checkAlertsOnResume() {
         if (!AlertChecker.enabled(this)) return;
         final AlertChecker ac = new AlertChecker(this);
@@ -848,6 +850,7 @@ public class MainActivity extends Activity {
             web.evaluateJavascript("window.__mark=1", null); // 시험: 로그아웃 뒤 화면을 새로 불러왔으면 이 표시가 사라짐
             logout(false);
             handler.postDelayed(() -> web.evaluateJavascript("''+window.__mark+' '+location.href", r -> android.util.Log.i("epicro", "SELFTEST LOGOUT mark=" + r)), 9000); }
+        if (BuildConfig.SELFTEST && i.getBooleanExtra("pane_preview", false)) { i.removeExtra("pane_preview"); paneTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("bgend_preview", false)) { i.removeExtra("bgend_preview"); bgEndTest(); }
         if (BuildConfig.SELFTEST && i.getBooleanExtra("updnoti_preview", false)) {
             i.removeExtra("updnoti_preview");
@@ -1377,7 +1380,7 @@ public class MainActivity extends Activity {
                 String k = j.optString("k");
                 int pane = -1;
                 try { pane = Integer.parseInt(k.substring(k.lastIndexOf(':') + 1)); } catch (Exception ignored) { }
-                KeepAliveService.updateState(this, pane, j.optBoolean("b"), j.optBoolean("l"), j.optBoolean("w", true));
+                KeepAliveService.updateState(this, pane, j.optBoolean("b"), j.optBoolean("l"), j.optBoolean("w", true), j.optBoolean("x"));
             } catch (Exception ignored) { }
         });
     }
@@ -1434,6 +1437,30 @@ public class MainActivity extends Activity {
             for (int t = 20; t <= 400; t += 40) handler.postDelayed(() -> checkRemote(null), t);
         }, 9000);
         handler.postDelayed(() -> android.util.Log.i("epicro", "SELFTEST BGEND end remote=" + remoteOn + " paused=" + webPaused), 17000);
+    }
+
+    /**
+     * 시험: 홈에 나가 있는 동안 원격 창을 1 → 3(보스·벨트 없음) → 모니터 → 2 로 바꾸며 알림을 봄. 끝으로 자동 종료 → 창 2 로 알림.
+     * 못 본 알림은 한 번만 나오는지, 빠진 스크립트가 다시 붙는지도 같이 봄 (부른 뒤 8초 안에 홈으로 나가 있어야 함)
+     */
+    private void paneTest() {
+        AlertChecker ac = new AlertChecker(this);
+        ac.clearLog();
+        ac.deliverPush("epicro · 시험", "못 본 알림", null, false);
+        ac.deliverPush("epicro · 시험", "본 알림", null, true);
+        android.util.Log.i("epicro", "SELFTEST LOG unseen=" + ac.logLines(true, true).size() + " again=" + ac.logLines(true, true).size() + " all=" + ac.logLines(false, false).size());
+        web.loadDataWithBaseURL("https://epicro.kr/", "<html><body><div class='viewer'><button class='viewer-close'>끝내기</button><div class='viewer-screens'></div></div><script>"
+                + "var S=['창 1','창 2','창 3','C32JG5x'];function pick(i,m){if(m)remoteViewer.macro=m;document.querySelector('.viewer-screens').innerHTML=S.map(function(n,j){return '<button aria-pressed='+(i===j)+'>'+n+'</button>'}).join('');}"
+                + "var remoteViewer={key:'dev1:0',el:document.querySelector('.viewer'),control:true,channel:{readyState:'open'}};pick(0,{boss:false,belt:true});"
+                + "function viewerClose(){remoteViewer=null;var e=document.querySelector('.viewer');if(e)e.remove();}</script></body></html>", "text/html", "UTF-8", null);
+        handler.postDelayed(() -> checkRemote(null), 3000);
+        String[] steps = {"pick(2,{boss:false,belt:false,lite:true})", "pick(3)", "pick(1,{boss:true,belt:false})", "delete window.__epicroCss"};
+        for (int n = 0; n < steps.length; n++) {
+            String js = steps[n];
+            handler.postDelayed(() -> { android.util.Log.i("epicro", "SELFTEST PANE " + js); web.evaluateJavascript(js, null); }, 10000 + n * 3000L);
+        }
+        handler.postDelayed(() -> { reapplyPageScripts(); handler.postDelayed(this::reapplyPageScripts, 1000); }, 20000);
+        handler.postDelayed(() -> { bgSince = SystemClock.elapsedRealtime() - BG_END_MS - 1000; bgAlert.run(); }, 23000);
     }
 
     /** 원격을 끝냈다는 알림. 누르면 그 창으로 다시 원격 (위젯 [원격 시작]과 같은 길) */

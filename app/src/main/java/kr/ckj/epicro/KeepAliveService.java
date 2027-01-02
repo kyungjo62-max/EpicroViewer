@@ -28,9 +28,9 @@ public class KeepAliveService extends Service {
 
     static final String ACT_BOSS = "kr.ckj.epicro.BOSS", ACT_BELT = "kr.ckj.epicro.BELT",
             ACT_END = "kr.ckj.epicro.END", ACT_STATE = "kr.ckj.epicro.STATE";
-    /** 원격 매크로 상태 (MainActivity 가 3초마다 알려 줌): 창 번호, 보스·벨트 동작 중, War3 있음 */
+    /** 원격 매크로 상태 (바뀔 때 MainActivity 가 알려 줌): 지금 보는 창 번호, 보스·벨트 동작 중, War3 있음, lite = 보스·벨트가 없는 창(창 3) */
     private int pane = -1;
-    private boolean boss, belt, war3 = true, known;
+    private boolean boss, belt, war3 = true, lite, known;
 
     /** 실행 중인지 (꺼진 뒤 늦게 온 상태 알림으로 다시 살아나지 않게) */
     private static volatile boolean running;
@@ -77,10 +77,10 @@ public class KeepAliveService extends Service {
     }
 
     /** MainActivity 가 원격 매크로 상태를 알려 줌 (바뀐 경우만 부름) */
-    static void updateState(Context c, int pane, boolean boss, boolean belt, boolean war3) {
+    static void updateState(Context c, int pane, boolean boss, boolean belt, boolean war3, boolean lite) {
         if (!running) return;
         Intent i = new Intent(c, KeepAliveService.class).setAction(ACT_STATE)
-                .putExtra("pane", pane).putExtra("boss", boss).putExtra("belt", belt).putExtra("war3", war3);
+                .putExtra("pane", pane).putExtra("boss", boss).putExtra("belt", belt).putExtra("war3", war3).putExtra("lite", lite);
         try { c.startService(i); } catch (Exception ignored) { }
     }
 
@@ -96,7 +96,7 @@ public class KeepAliveService extends Service {
         // Android 12+: 기본은 알림을 최대 10초 늦게 띄움 → 즉시 표시
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         String text = !known ? "백그라운드에서 연결 유지 중"
-                : (pane >= 0 ? "창 " + (pane + 1) + " · " : "") + (!war3 ? "War3 없음" : boss ? "보스 소환 중" : belt ? "사냥 중 · 벨트 사용" : "매크로 꺼짐"); // 보스 땐 벨트 표시 안 함
+                : (pane >= 0 ? "창 " + (pane + 1) + " · " : "") + (!war3 ? "War3 없음" : lite ? "백그라운드에서 연결 유지 중" : boss ? "보스 소환 중" : belt ? "사냥 중 · 벨트 사용" : "매크로 꺼짐"); // 보스 땐 벨트 표시 안 함
         b.setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("원격 조작 중")
                 .setContentText(text)
@@ -105,7 +105,7 @@ public class KeepAliveService extends Service {
                 .setDeleteIntent(action(ACT_END, 14)) // 안드로이드 14+ 는 이 알림도 밀어서 지울 수 있음 → 지우면 [원격 끝내기]와 같음 (키를 모두 뗀 뒤 끔)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_SECRET);
-        if (known && war3) {
+        if (known && war3 && !lite) {
             b.addAction(new Notification.Action.Builder(null, boss ? "보스 중지" : "보스 시작", action(ACT_BOSS, 11)).build());
             b.addAction(new Notification.Action.Builder(null, belt ? "벨트 중지" : "벨트 시작", action(ACT_BELT, 12)).build());
         }
@@ -122,6 +122,7 @@ public class KeepAliveService extends Service {
             boss = intent.getBooleanExtra("boss", false);
             belt = intent.getBooleanExtra("belt", false);
             war3 = intent.getBooleanExtra("war3", true);
+            lite = intent.getBooleanExtra("lite", false);
             known = true;
         } else if (ACT_BOSS.equals(act) || ACT_BELT.equals(act) || ACT_END.equals(act)) {
             MainActivity.remoteCommand(ACT_BOSS.equals(act) ? "boss" : ACT_BELT.equals(act) ? "belt" : "end");
@@ -131,6 +132,7 @@ public class KeepAliveService extends Service {
         // 앱 화면이 이미 없으면 원격도 없으니 바로 끝냄
         if (ACT_END.equals(act)) { if (!running || !MainActivity.hasScreen()) stopSelf(); return START_NOT_STICKY; }
         Notification n = build();
+        if (BuildConfig.SELFTEST) android.util.Log.i("epicro", "SELFTEST NOTI " + n.extras.getCharSequence(Notification.EXTRA_TEXT) + " buttons=" + n.actions.length);
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTI_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);

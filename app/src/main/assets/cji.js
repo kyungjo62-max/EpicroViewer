@@ -337,6 +337,12 @@
   /** 보고 있는 화면 이름 (창 1 · 모니터 이름, 단추가 없으면 '') */
   function screenName(el) { var b = el && el.querySelector('.viewer-screens button[aria-pressed="true"]'); return b ? (b.textContent || '').trim() : ''; }
   function paneName(key) { var i = +String(key || '').split(':').pop(); return isFinite(i) ? '창 ' + (i + 1) : '그 창'; }
+  /** 지금 보고 있는 창의 "기기:창". 사이트의 v.key 는 처음 연 창 그대로라 위쪽 [창 N] 단추로 바꿔도 안 바뀜. 모니터를 보는 중이면 마지막에 본 창 */
+  function paneKey(v) {
+    var m = /^창 (\d+)$/.exec(screenName(v.el)), k = String(v.key || '');
+    if (m) v.__epPane = +m[1] - 1;
+    return v.__epPane >= 0 ? k.slice(0, k.lastIndexOf(':') + 1) + v.__epPane : k;
+  }
   function autoRender() {
     var st = !auto ? 'off' : auto.paused ? 'paused' : 'on', n = auto ? auto.n : autoN(), prog = auto ? auto.done + ' / ' + n : '';
     document.querySelectorAll('.ep-arow').forEach(function (row) {
@@ -845,9 +851,14 @@
   function layoutTop(v) {
     var area = v.el.querySelector('.viewer-area'), stage = v.el.querySelector('.viewer-stage'), video = v.el.querySelector('video');
     var aw = area.clientWidth, ah = area.clientHeight;
-    var kb = openKbHeight(v);
-    if (kb > 0) { try { localStorage.setItem('epKbH', String(Math.round(kb))); } catch (e) { } }
-    var full = ah + kb, room = Math.max(60, full - (kb || savedKb())); // 자판 위 남는 칸
+    var size = aw + 'x' + ah;
+    if (v.__epKbFor !== size) { // 자판 높이는 칸 크기가 바뀌었을 때만 다시 잼 (이 함수는 손가락을 움직일 때마다 불림. 자판을 열고 닫으면 칸 크기가 바뀜)
+      v.__epKbFor = size;
+      v.__epKb = openKbHeight(v);
+      if (v.__epKb > 0) { try { localStorage.setItem('epKbH', String(Math.round(v.__epKb))); } catch (e) { } }
+      v.__epKbRoom = v.__epKb || savedKb();
+    }
+    var full = ah + v.__epKb, room = Math.max(60, full - v.__epKbRoom); // 자판 위 남는 칸
     var vw = video.videoWidth || 16, vh = video.videoHeight || 9;
     var fit = Math.min(aw / vw, room / vh), bw = vw * fit, bh = vh * fit;
     var top = Math.max(0, (room - bh) / 2);
@@ -1039,7 +1050,8 @@
     wrapClose(); // 사이트가 닫기 함수를 새로 만들었으면 다시 감쌈
     cleanStart(v);
     checkSite(v);
-    if (v && v.control) { var m = v.macro || {}; s += '|' + (v.key || '') + (m.boss ? 'b' : '') + (m.belt ? 'l' : '') + (m.war3 === false ? '' : 'w'); }
+    if (v) v.__epKey = paneKey(v); // 앱이 알림의 창 번호·[다시 원격]에 씀
+    if (v && v.control) { var m = v.macro || {}; s += '|' + v.__epKey + (m.boss ? 'b' : '') + (m.belt ? 'l' : '') + (m.war3 === false ? '' : 'w') + (m.lite === true ? 'x' : ''); }
     if (s === lastRs) return;
     lastRs = s;
     try { console.log('__ep:rs'); } catch (e) { }

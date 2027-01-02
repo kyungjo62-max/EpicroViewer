@@ -18,7 +18,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * GitHub Releases 최신 버전 확인 → 새 버전이면 바뀐 점을 보여 주고, [업데이트]는 브라우저로 APK 받기 (설치는 사용자가 직접).
+ * GitHub Releases 최신 버전 확인 → 새 버전이면 바뀐 점을 보여 주고, [업데이트]는 폰의 다운로드 기능으로 APK 를 받음 (설치는 사용자가 직접).
  * 릴리스 태그 형식: v{versionCode}  (예: v12)
  */
 public class Updater {
@@ -486,15 +486,6 @@ public class Updater {
             if (!trusted(c.getURL())) throw new Exception("허용되지 않은 주소");
         } catch (Exception e) { c.disconnect(); throw e; }
         return c;
-    }
-
-    private static byte[] get(String url) throws Exception {
-        HttpURLConnection c = connect(url, null);
-        try {
-            int code = c.getResponseCode();
-            if (code / 100 != 2) throw new Exception("HTTP " + code); // 실패 응답이어도 아래 finally 에서 연결을 닫음
-            return readAll(c.getInputStream());
-        } finally { c.disconnect(); }
     }
 
     private static byte[] readAll(InputStream in) throws Exception {

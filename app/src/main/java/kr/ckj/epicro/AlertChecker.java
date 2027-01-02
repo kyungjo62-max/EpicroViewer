@@ -94,13 +94,14 @@ public class AlertChecker {
         synchronized (LOG_LOCK) { try {
             JSONArray log = new JSONArray(sp.getString("log", "[]"));
             long now = System.currentTimeMillis();
+            boolean changed = false;
             for (int i = log.length() - 1; i >= 0; i--) {
                 JSONObject o = log.getJSONObject(i);
                 if (onlyUnseen && o.optBoolean("seen")) continue;
                 out.add("• " + o.optString("text") + "\n   " + describeWhen(o.optLong("when"), now));
-                if (markSeen) o.put("seen", true);
+                if (markSeen && !o.optBoolean("seen")) { o.put("seen", true); changed = true; }
             }
-            if (markSeen) sp.edit().putString("log", log.toString()).apply();
+            if (changed) sp.edit().putString("log", log.toString()).apply();
         } catch (Exception ignored) { } }
         return out;
     }
